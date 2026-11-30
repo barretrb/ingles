@@ -367,7 +367,8 @@ def agendar_tarefa_pontual(nome, horario, args_extra):
 
     result = subprocess.run(
         ["powershell", "-NoProfile", "-Command", ps_script],
-        capture_output=True, text=True
+        capture_output=True, text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
     )
 
     if result.returncode == 0:
@@ -384,7 +385,8 @@ def limpar_tarefas_pontuais():
         subprocess.run(
             ["powershell", "-NoProfile", "-Command",
              f"Unregister-ScheduledTask -TaskName '{nome}' -Confirm:$false -ErrorAction SilentlyContinue"],
-            capture_output=True
+            capture_output=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
         )
 
 

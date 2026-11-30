@@ -37,7 +37,12 @@ def garantir_diretorios():
 def verificar_zoom_ativo():
     try:
         import subprocess
-        output = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq Zoom.exe'], capture_output=True, text=True).stdout
+        output = subprocess.run(
+            ['tasklist', '/FI', 'IMAGENAME eq Zoom.exe'],
+            capture_output=True,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        ).stdout
         return 'Zoom.exe' in output
     except Exception:
         return False
