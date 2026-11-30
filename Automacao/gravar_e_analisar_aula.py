@@ -41,9 +41,10 @@ def verificar_zoom_ativo():
             ['tasklist', '/FI', 'IMAGENAME eq Zoom.exe'],
             capture_output=True,
             text=True,
+            errors='replace',
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
         ).stdout
-        return 'Zoom.exe' in output
+        return 'Zoom.exe' in (output or '')
     except Exception:
         return False
 
