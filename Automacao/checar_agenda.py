@@ -19,6 +19,7 @@ Modos de execução:
 
 import os
 import sys
+import time
 import json
 import subprocess
 import threading
@@ -39,7 +40,8 @@ _DRIVE_DIR = "H:\\Meu Drive\\Estudos\\Ingl\u00eas\\Advanced"
 _LOCAL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE_DIR = _DRIVE_DIR if os.path.exists(_DRIVE_DIR) else _LOCAL_DIR
 TRACKER_PATH = os.path.join(BASE_DIR, "Tracker_Aulas.md")
-SCRIPT_GRAVAR = os.path.join(BASE_DIR, "Automacao", "gravar_e_analisar_aula.py")
+SCRIPT_GRAVAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gravar_e_analisar_aula.py")
+LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orquestrador.log")
 CONFIG_PATH = os.path.join(BASE_DIR, "Automacao", "config_ia.json")
 ESTADO_PATH = os.path.join(BASE_DIR, "Automacao", "estado_dia.json")
 
@@ -50,7 +52,13 @@ TASK_GRAVACAO = "Ingles_Gravacao_Aula"
 
 # ── Utilitários ────────────────────────────────────────────────────
 def log(tag, msg):
-    print(f"[{tag}] [{datetime.now().strftime('%H:%M:%S')}] {msg}")
+    linha = f"[{tag}] [{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
+    print(linha)
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as f:
+            f.write(linha + "\n")
+    except Exception:
+        pass
 
 
 def carregar_config():
@@ -81,13 +89,98 @@ def salvar_estado(estado):
 
 
 # ── Agenda (iCal) ─────────────────────────────────────────────────
-def baixar_e_analisar_ics(url):
+_WEEKDAY_MAP = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+
+
+def _parse_ical_date(val):
+    """Extrai um date local de um valor iCal (suporta YYYYMMDD ou YYYYMMDDTHHMMSS[Z])."""
+    val = val.strip()
+    if len(val) == 8 and val.isdigit():
+        return datetime.strptime(val, "%Y%m%d").date()
+    dt = parse_dt_aula(val)
+    return dt.date() if dt else None
+
+
+def _rrule_matches_date(dt_start, rrule_str, exdates, data_alvo):
+    """Verifica se uma recorrência RRULE (DAILY/WEEKLY) ocorre em data_alvo."""
+    start_date = dt_start.date()
+    if data_alvo < start_date or data_alvo in exdates:
+        return False
+
+    params = {}
+    for part in rrule_str.split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            params[k.strip().upper()] = v.strip()
+
+    freq = params.get("FREQ", "").upper()
+    interval = int(params.get("INTERVAL", "1") or "1")
+    count = int(params["COUNT"]) if "COUNT" in params and params["COUNT"].isdigit() else None
+
+    if "UNTIL" in params:
+        until_date = _parse_ical_date(params["UNTIL"])
+        if until_date and data_alvo > until_date:
+            return False
+
+    if freq == "DAILY":
+        delta_days = (data_alvo - start_date).days
+        if delta_days % interval != 0:
+            return False
+        if count is not None and (delta_days // interval) >= count:
+            return False
+        return True
+
+    if freq == "WEEKLY":
+        byday_str = params.get("BYDAY", "")
+        if byday_str:
+            target_weekdays = [_WEEKDAY_MAP[d.strip()[-2:].upper()] for d in byday_str.split(",") if d.strip()[-2:].upper() in _WEEKDAY_MAP]
+        else:
+            target_weekdays = [start_date.weekday()]
+
+        if data_alvo.weekday() not in target_weekdays:
+            return False
+
+        # Semana alinhada à segunda-feira para respeitar INTERVAL
+        start_week_monday = start_date - timedelta(days=start_date.weekday())
+        alvo_week_monday = data_alvo - timedelta(days=data_alvo.weekday())
+        weeks_diff = (alvo_week_monday - start_week_monday).days // 7
+        if weeks_diff % interval != 0:
+            return False
+
+        if count is not None:
+            # Conta ocorrências válidas entre start_date e data_alvo inclusive
+            occ = 0
+            cur = start_date
+            while cur <= data_alvo:
+                cur_week_monday = cur - timedelta(days=cur.weekday())
+                if ((cur_week_monday - start_week_monday).days // 7) % interval == 0 and cur.weekday() in target_weekdays:
+                    occ += 1
+                    if occ > count:
+                        return False
+                cur += timedelta(days=1)
+        return True
+
+    return False
+
+
+def baixar_e_analisar_ics(url, data_alvo=None):
     log("AGENDA", "Consultando Google Calendar via iCal...")
+    if data_alvo is None:
+        data_alvo = datetime.now().date()
+
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=15) as response:
-        ics_text = response.read().decode("utf-8")
+        ics_text = response.read().decode("utf-8", errors="replace")
 
-    eventos = []
+    # Unfold RFC 5545 linhas dobradas
+    ics_text = (
+        ics_text.replace("\r\n ", "")
+        .replace("\n ", "")
+        .replace("\r\n\t", "")
+        .replace("\n\t", "")
+    )
+
+    eventos_raw = []
     bloco_evento = []
     in_event = False
 
@@ -97,37 +190,96 @@ def baixar_e_analisar_ics(url):
             bloco_evento = []
         elif linha.strip() == "END:VEVENT":
             in_event = False
-            eventos.append(bloco_evento)
+            eventos_raw.append(bloco_evento)
         elif in_event:
             bloco_evento.append(linha)
 
-    hoje_str = datetime.now().strftime("%Y%m%d")
-    aulas_hoje = []
+    eventos_parsed = []
+    overrides = set()
 
-    for ev in eventos:
+    for ev in eventos_raw:
+        uid = ""
         summary = ""
         dtstart = ""
         dtend = ""
+        rrule = ""
+        exdates = set()
+        recurrence_id = ""
+        status = ""
         organizer = ""
+
         for linha in ev:
-            if linha.startswith("SUMMARY:"):
-                summary = linha.split(":", 1)[1]
+            if linha.startswith("UID:"):
+                uid = linha.split(":", 1)[1].strip()
+            elif linha.startswith("SUMMARY:"):
+                summary = linha.split(":", 1)[1].strip()
             elif linha.startswith("DTSTART"):
-                dtstart = linha.split(":")[-1].strip()
+                dtstart = linha.split(":", 1)[-1].strip()
             elif linha.startswith("DTEND"):
-                dtend = linha.split(":")[-1].strip()
+                dtend = linha.split(":", 1)[-1].strip()
+            elif linha.startswith("RRULE:"):
+                rrule = linha.split(":", 1)[1].strip()
+            elif linha.startswith("EXDATE"):
+                raw_ex = linha.split(":", 1)[-1].strip()
+                for item in raw_ex.split(","):
+                    d_ex = _parse_ical_date(item)
+                    if d_ex:
+                        exdates.add(d_ex)
+            elif linha.startswith("RECURRENCE-ID"):
+                recurrence_id = linha.split(":", 1)[-1].strip()
+            elif linha.startswith("STATUS:"):
+                status = linha.split(":", 1)[1].strip().upper()
             elif "ORGANIZER" in linha:
                 organizer = linha
 
         eh_aula = (ALVO_SUMMARY.lower() in summary.lower()) or (
             ALVO_ORGANIZER.lower() in organizer.lower()
         )
-        if eh_aula and dtstart.startswith(hoje_str):
-            aulas_hoje.append({
-                "summary": summary,
-                "start": dtstart,
-                "end": dtend
-            })
+        if not eh_aula:
+            continue
+
+        if recurrence_id and uid:
+            rec_date = _parse_ical_date(recurrence_id)
+            if rec_date:
+                overrides.add((uid, rec_date))
+
+        eventos_parsed.append({
+            "uid": uid,
+            "summary": summary,
+            "dtstart": dtstart,
+            "dtend": dtend,
+            "rrule": rrule,
+            "exdates": exdates,
+            "recurrence_id": recurrence_id,
+            "status": status,
+        })
+
+    aulas_hoje = []
+    for ev in eventos_parsed:
+        if ev["status"] == "CANCELLED":
+            continue
+
+        dt_start = parse_dt_aula(ev["dtstart"])
+        if not dt_start:
+            continue
+
+        if ev["rrule"] and not ev["recurrence_id"]:
+            if (ev["uid"], data_alvo) in overrides:
+                continue
+            if _rrule_matches_date(dt_start, ev["rrule"], ev["exdates"], data_alvo):
+                dt_occ = datetime.combine(data_alvo, dt_start.time())
+                aulas_hoje.append({
+                    "summary": ev["summary"],
+                    "start": dt_occ.strftime("%Y%m%dT%H%M%S"),
+                    "end": ev["dtend"],
+                })
+        else:
+            if dt_start.date() == data_alvo:
+                aulas_hoje.append({
+                    "summary": ev["summary"],
+                    "start": dt_start.strftime("%Y%m%dT%H%M%S"),
+                    "end": ev["dtend"],
+                })
 
     return aulas_hoje
 
@@ -197,30 +349,32 @@ def obter_resumo_tracker():
 
 # ── Task Scheduler (tarefas pontuais) ─────────────────────────────
 def agendar_tarefa_pontual(nome, horario, args_extra):
-    """Cria uma tarefa one-shot no Windows Task Scheduler."""
+    """Cria uma tarefa one-shot no Windows Task Scheduler via PowerShell (independente de locale)."""
     python_exe = sys.executable
     script_path = os.path.abspath(__file__)
+    work_dir = os.path.dirname(script_path)
     hora_str = horario.strftime("%H:%M")
-    data_str = horario.strftime("%m/%d/%Y")
+    iso_str = horario.strftime("%Y-%m-%dT%H:%M:%S")
 
-    # Remover tarefa existente (se houver)
-    subprocess.run(
-        f'schtasks /Delete /TN "{nome}" /F',
-        shell=True, capture_output=True
+    ps_script = (
+        f"$a = New-ScheduledTaskAction -Execute '{python_exe}' "
+        f"-Argument '\"{script_path}\" {args_extra}' -WorkingDirectory '{work_dir}'; "
+        f"$dt = [datetime]::ParseExact('{iso_str}', 'yyyy-MM-ddTHH:mm:ss', $null); "
+        f"$t = New-ScheduledTaskTrigger -Once -At $dt; "
+        f"$s = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; "
+        f"Register-ScheduledTask -TaskName '{nome}' -Action $a -Trigger $t -Settings $s -Force | Out-Null"
     )
 
-    # Criar tarefa one-shot
-    cmd = (
-        f'schtasks /Create /TN "{nome}" '
-        f'/TR "\"{python_exe}\" \"{script_path}\" {args_extra}" '
-        f'/SC ONCE /ST {hora_str} /SD {data_str} /F'
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", ps_script],
+        capture_output=True, text=True
     )
-    result = subprocess.run(cmd, shell=True, capture_output=True, text=True)
 
     if result.returncode == 0:
-        log("TASK", f"Tarefa '{nome}' agendada para {hora_str}")
+        log("TASK", f"Tarefa '{nome}' agendada para {hora_str} ({iso_str})")
     else:
-        log("ERRO", f"Falha ao criar tarefa '{nome}': {result.stderr.strip()}")
+        err = (result.stderr or result.stdout or "").strip()
+        log("ERRO", f"Falha ao criar tarefa '{nome}': {err}")
     return result.returncode == 0
 
 
@@ -228,8 +382,9 @@ def limpar_tarefas_pontuais():
     """Remove tarefas pontuais de dias anteriores."""
     for nome in [TASK_ALERTA, TASK_GRAVACAO]:
         subprocess.run(
-            f'schtasks /Delete /TN "{nome}" /F',
-            shell=True, capture_output=True
+            ["powershell", "-NoProfile", "-Command",
+             f"Unregister-ScheduledTask -TaskName '{nome}' -Confirm:$false -ErrorAction SilentlyContinue"],
+            capture_output=True
         )
 
 
@@ -402,6 +557,9 @@ def modo_gravar():
 def modo_watch():
     """Modo --watch: monitor leve em background que detecta abertura do Zoom."""
     log("WATCHER", "Guardião de Zoom ativo em segundo plano...")
+    automacao_dir = os.path.dirname(os.path.abspath(__file__))
+    if automacao_dir not in sys.path:
+        sys.path.insert(0, automacao_dir)
     from gravar_e_analisar_aula import verificar_zoom_ativo
 
     zoom_estava_aberto = False
