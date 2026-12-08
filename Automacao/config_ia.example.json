@@ -3,5 +3,7 @@
   "MODELO_AUDIO": "whisper-large-v3-turbo",
   "MODELO_TEXTO": "openai/gpt-oss-120b",
   "WHATSAPP_PHONE": "5521999999999",
-  "CALLMEBOT_APIKEY": "YOUR_CALLMEBOT_APIKEY"
+  "CALLMEBOT_APIKEY": "YOUR_CALLMEBOT_APIKEY",
+  "BOT_SYNC_URL": "https://english.reagiu.com.br/sync.php",
+  "BOT_SYNC_SECRET": "YOUR_SYNC_SECRET"
 }

@@ -486,9 +486,14 @@ def main():
         cfg.get("MODELO_TEXTO", "llama-3.3-70b-versatile")
     )
 
-    # 4. Escrever no Tracker
+    # 4. Escrever no Tracker e sincronizar com o Bot do Telegram
     if relatorio_md:
         atualizar_tracker(relatorio_md)
+        try:
+            from sync_gaps_to_bot import sync_markdown_to_bot
+            sync_markdown_to_bot(relatorio_md, cfg)
+        except Exception as e:
+            print(f"[AVISO] Falha ao sincronizar gaps com o bot: {e}")
         print("\n" + "="*60)
         print("🎉 [SUCESSO] Aula gravada, transcrita e analisada com sucesso!")
         print("📖 Tracker_Aulas.md atualizado no Google Drive.")

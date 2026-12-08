@@ -1,0 +1,205 @@
+<?php
+require_once __DIR__ . '/lib.php';
+
+// Verify Telegram secret token if configured
+$header_secret = $_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '';
+if (!hash_equals(SYNC_SECRET, $header_secret)) {
+    http_response_code(403);
+    exit('Forbidden');
+}
+
+$raw = file_get_contents('php://input');
+$update = json_decode($raw, true);
+if (!is_array($update)) {
+    http_response_code(200);
+    exit('OK');
+}
+
+$state = load_state();
+
+// 1. Handle Inline Keyboard Quiz Answer
+if (isset($update['callback_query'])) {
+    $cb = $update['callback_query'];
+    $cb_id = $cb['id'];
+    $chat_id = (int)$cb['message']['chat']['id'];
+    $message_id = (int)$cb['message']['message_id'];
+    $data = $cb['data'] ?? '';
+
+    if (empty($state['chat_id'])) {
+        $state['chat_id'] = $chat_id;
+    }
+
+    if (strpos($data, 'quiz:') === 0) {
+        $parts = explode(':', $data);
+        $quiz_id = $parts[1] ?? '';
+        $chosen = (int)($parts[2] ?? -1);
+        $pending = $state['pending_quiz'] ?? null;
+
+        if (!$pending || ($pending['quiz_id'] ?? '') !== $quiz_id) {
+            tg_request('answerCallbackQuery', [
+                'callback_query_id' => $cb_id,
+                'text' => 'This quiz has expired. Send /quiz for a new one!',
+                'show_alert' => false
+            ]);
+            exit('OK');
+        }
+
+        if (!empty($pending['answered'])) {
+            tg_request('answerCallbackQuery', [
+                'callback_query_id' => $cb_id,
+                'text' => 'Already answered! Send /quiz for another one.',
+                'show_alert' => false
+            ]);
+            exit('OK');
+        }
+
+        $letters = ['A', 'B', 'C', 'D'];
+        $correct_idx = (int)$pending['correct_index'];
+        $is_correct = ($chosen === $correct_idx);
+
+        $state['pending_quiz']['answered'] = true;
+        $state['total_answered'] = ($state['total_answered'] ?? 0) + 1;
+        if ($is_correct) {
+            $state['total_correct'] = ($state['total_correct'] ?? 0) + 1;
+        }
+
+        $streak_bonus = update_streak($state);
+        $earned_xp = ($is_correct ? 10 : 3) + $streak_bonus;
+        $state['xp'] = ($state['xp'] ?? 0) + $earned_xp;
+
+        $updated_item = apply_srs_result($state, $pending['item_id'] ?? null, $is_correct);
+        save_state($state);
+
+        // Remove buttons from the quiz message
+        tg_request('editMessageReplyMarkup', [
+            'chat_id' => $chat_id,
+            'message_id' => $message_id,
+            'reply_markup' => ['inline_keyboard' => []]
+        ]);
+
+        tg_request('answerCallbackQuery', [
+            'callback_query_id' => $cb_id,
+            'text' => $is_correct ? "✅ Spot on! +{$earned_xp} XP" : "❌ Not quite! +{$earned_xp} XP for trying"
+        ]);
+
+        $lvl = get_level_info((int)$state['xp']);
+        $status_line = $is_correct
+            ? "✅ <b>Spot on!</b> (+{$earned_xp} XP)"
+            : "❌ <b>Not quite!</b> The natural choice is <b>{$letters[$correct_idx]}</b>. (+{$earned_xp} XP for trying)";
+
+        $mastery_note = '';
+        if ($updated_item) {
+            if (!empty($updated_item['mastered'])) {
+                $mastery_note = "\n🏆 <b>Item Mastered!</b> You nailed this 3 times in a row.";
+            } else {
+                $mastery_note = "\n🔁 Next review: <b>{$updated_item['next_review']}</b> ({$updated_item['reps']}/3)";
+            }
+        }
+
+        $practice_line = !empty($pending['practice_prompt'])
+            ? "\n\n✍️ <b>Active Challenge (+15 XP):</b>\n" . htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
+            : "\n\n✍️ <b>Active Challenge (+15 XP):</b>\nReply with your own sentence using this structure!";
+
+        $reply = "{$status_line}\n\n"
+               . "💡 " . $pending['explanation']
+               . $mastery_note
+               . "\n🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']} {$lvl['title']})"
+               . $practice_line;
+
+        tg_send($chat_id, $reply);
+    }
+    exit('OK');
+}
+
+// 2. Handle Text Messages & Commands
+if (isset($update['message']['text'])) {
+    $chat_id = (int)$update['message']['chat']['id'];
+    $text = trim($update['message']['text']);
+
+    if (empty($state['chat_id'])) {
+        $state['chat_id'] = $chat_id;
+        save_state($state);
+    }
+
+    if ($text === '/start') {
+        $lvl = get_level_info((int)$state['xp']);
+        $count = count($state['items'] ?? []);
+        $welcome = "👋 <b>Welcome to your C1/C2 English Coach!</b>\n\n"
+                 . "Every morning before 09:00, I'll send you a 60-second knowledge pill & quiz based on your real class gaps.\n\n"
+                 . "📦 Synced items: <b>{$count}</b>\n"
+                 . "⚡ Current level: <b>Lv.{$lvl['level']} {$lvl['title']}</b> ({$state['xp']} XP)\n\n"
+                 . "<b>Commands:</b>\n"
+                 . "/quiz — Get a pill & quiz right now\n"
+                 . "/stats — View your XP, streak & mastery\n"
+                 . "/help — Show commands\n\n"
+                 . "Let's kick off with your first pill right now 👇";
+        tg_send($chat_id, $welcome);
+        send_daily_pill($state, $chat_id);
+        exit('OK');
+    }
+
+    if ($text === '/quiz') {
+        send_daily_pill($state, $chat_id);
+        exit('OK');
+    }
+
+    if ($text === '/stats') {
+        $lvl = get_level_info((int)$state['xp']);
+        $items = $state['items'] ?? [];
+        $total_items = count($items);
+        $mastered = 0;
+        $due = 0;
+        $today = date('Y-m-d');
+        foreach ($items as $it) {
+            if (!empty($it['mastered'])) {
+                $mastered++;
+            } elseif (($it['next_review'] ?? $today) <= $today) {
+                $due++;
+            }
+        }
+        $ans = (int)($state['total_answered'] ?? 0);
+        $cor = (int)($state['total_correct'] ?? 0);
+        $acc = $ans > 0 ? round(($cor / $ans) * 100) : 0;
+        $next_info = $lvl['next_xp'] ? " (next level at {$lvl['next_xp']} XP)" : " (MAX LEVEL!)";
+
+        $stats = "📊 <b>Your English Mastery Stats</b>\n\n"
+               . "🏅 <b>Lv.{$lvl['level']} · {$lvl['title']}</b>\n"
+               . "⚡ XP: <b>{$state['xp']}</b>{$next_info}\n"
+               . "🔥 Streak: <b>{$state['streak']} days</b> (Best: {$state['best_streak']}d)\n"
+               . "🧊 Weekly Streak Freezes left: <b>{$state['streak_freezes']}</b>\n"
+               . "🎯 Quiz Accuracy: <b>{$acc}%</b> ({$cor}/{$ans})\n\n"
+               . "📚 Class Gap Bank: <b>{$total_items}</b> items\n"
+               . "🏆 Mastered: <b>{$mastered}</b> · 📅 Due today: <b>{$due}</b>";
+        tg_send($chat_id, $stats);
+        exit('OK');
+    }
+
+    if ($text === '/help') {
+        $help = "🤖 <b>Available Commands</b>\n\n"
+              . "/quiz — Start a fresh pill & quiz\n"
+              . "/stats — Check your XP, streak & mastery\n"
+              . "/help — Show this message\n\n"
+              . "💡 <i>Tip:</i> Reply anytime with an English sentence to get instant C1/C2 feedback and earn +15 XP!";
+        tg_send($chat_id, $help);
+        exit('OK');
+    }
+
+    // Any other non-command text: treat as active sentence practice!
+    $eval = evaluate_practice_sentence($text, $state['last_pill_context'] ?? null);
+    $score = (int)($eval['score'] ?? 8);
+    $bonus_xp = $score >= 8 ? 20 : 15;
+    $streak_bonus = update_streak($state);
+    $total_gain = $bonus_xp + $streak_bonus;
+    $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
+    save_state($state);
+
+    $lvl = get_level_info((int)$state['xp']);
+    $reply = "✍️ <b>Sentence Review</b> · Score: <b>{$score}/10</b> (+{$total_gain} XP)\n\n"
+           . "💬 " . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n\n"
+           . "✨ <b>C2 Polish:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
+    tg_send($chat_id, $reply);
+}
+
+http_response_code(200);
+echo 'OK';

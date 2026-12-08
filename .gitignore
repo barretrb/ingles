@@ -1,6 +1,8 @@
 client_secret*.json
 token*.json
 Automacao/config_ia.json
+Automacao/hostinger_bot/config.php
+Automacao/hostinger_bot/data/
 *.wav
 *.mp3
 *.m4a
