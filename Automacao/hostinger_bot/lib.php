@@ -260,7 +260,7 @@ function generate_pill_and_quiz(?array $item): array {
             // Built-in Red Team QA Gatekeeper pass using fast 20B model
             $qa_sys = "You are a ruthless Red Team English Professor QA. Audit this quiz JSON and FIX any flaw before returning the final JSON with the exact same keys (pill_title, pill_body, question, options, correct_index, explanation, practice_prompt).\n"
                     . "Check and FIX if needed:\n"
-                    . "1. SPOILER CHECK: Does pill_title or pill_body hint at the grammar rule, preposition, or winning option? For grammar items, strip ALL grammar hints from pill_body so it ONLY sets a 1-line workplace/life scene.\n"
+                    . "1. PIN-TO-QUIZ CONNECTION & SPOILER CHECK: For VOCABULARY items, `pill_body` MUST explicitly teach and use the exact target word/phrase (NEVER swap it for a synonym like 'popping up' when quizzing 'spring up'). For GRAMMAR items, `pill_body` MUST set the exact same scenario as the 4 options while stripping ALL grammar hints/rules.\n"
                     . "2. UNIQUE WINNER: Are all 4 `options` realistic, natural-length sentences (no cartoonish absurdities) where ONLY ONE is both grammatically and semantically valid? Fix any ambiguous option.\n"
                     . "3. ZERO JARGON: Remove any grammar jargon ('direct object', 'gerund', 'past-tense', 'auxiliary', 'collocates', 'comparative') and comma splices. Keep pill_body <= 35 words. Ensure `explanation` (max 45 words) has 1 line for the right answer + 3 short `•` bullet lines explaining why each of the other 3 options fails.\n"
                     . "4. CLEAN CHALLENGE: Ensure `practice_prompt` has NO `___` and natural English.";

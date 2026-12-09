@@ -86,28 +86,33 @@ if (isset($update['callback_query'])) {
         $lvl = get_level_info((int)$state['xp']);
         $status_line = $is_correct
             ? "✅ <b>Spot on!</b> (+{$earned_xp} XP)"
-            : "❌ <b>Not quite!</b> The natural choice is <b>{$letters[$correct_idx]}</b>. (+{$earned_xp} XP for trying)";
+            : "❌ <b>Not quite!</b> Option <b>{$letters[$correct_idx]}</b> is the natural choice. (+{$earned_xp} XP for trying)";
 
         $mastery_note = '';
         if ($updated_item) {
             if (!empty($updated_item['mastered'])) {
-                $mastery_note = "\n🏆 <b>Item Mastered!</b> You nailed this 3 times in a row.";
+                $mastery_note = "\nMastery: <b>3/3 (Mastered!)</b>";
             } else {
-                $mastery_note = "\n🔁 Next review: <b>{$updated_item['next_review']}</b> ({$updated_item['reps']}/3)";
+                $review_dm = date('d/m', strtotime($updated_item['next_review']));
+                $mastery_note = "\nNext review: <b>{$review_dm}</b> · Mastery {$updated_item['reps']}/3";
             }
         }
 
-        $practice_line = !empty($pending['practice_prompt'])
-            ? "\n\n✍️ <b>Active Challenge (+15 XP text / +25 XP 🎙️ voice):</b>\n" . htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
-            : "\n\n✍️ <b>Active Challenge (+15 XP text / +25 XP 🎙️ voice):</b>\nReply with your own sentence (text or voice note)!";
-
         $reply = "{$status_line}\n\n"
-               . "💡 " . $pending['explanation']
+               . $pending['explanation']
+               . "\n"
                . $mastery_note
-               . "\n🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']} {$lvl['title']})"
-               . $practice_line;
+               . "\nStreak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']} {$lvl['title']})";
 
         tg_send($chat_id, $reply);
+
+        $challenge_text = !empty($pending['practice_prompt'])
+            ? htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
+            : "Tell me in 1 sentence about a real situation from your work using this.";
+
+        $bubble2 = "🎙️ <b>Your turn</b> (+15 XP text / +25 XP voice)\n\n"
+                 . $challenge_text;
+        tg_send($chat_id, $bubble2);
 
         if ($board_ev['chest_opened'] || $board_ev['checkpoint'] || $board_ev['season_cleared']) {
             $cap = $board_ev['chest_opened']
