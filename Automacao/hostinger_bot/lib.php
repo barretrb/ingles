@@ -231,28 +231,35 @@ function pick_due_item(array $state): ?array {
 }
 
 function generate_pill_and_quiz(?array $item): array {
-    $sys = "You are an executive C2 English coach. Everything you write MUST be 100% in natural, crisp English (never use Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt. CRITICAL RULES: (1) Do NOT copy-paste the exact correct quiz answer inside pill_body — teach the rule/nuance with a different example, then test it in a fresh sentence. (2) Make all 4 options plausible B2/C1/C2 English (no obvious beginner errors, no Portuguese). (3) Vary correct_index across 0, 1, 2, 3.";
+    $sys = "You are an executive C2 English coach for a Brazilian tech professional. Everything you write MUST be 100% in natural, crisp English (ZERO Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt.\n\n"
+         . "STRICT PEDAGOGICAL QA RULES:\n"
+         . "1. NO WALL OF TEXT: pill_body must be max 2-3 short lines (under 45 words total). Use concrete tech/work/everyday examples, NEVER abstract grammar jargon (no 'present and past constructions').\n"
+         . "2. NO SPOILERS: pill_title must name the scenario/theme (e.g. 'Rapid Market Growth' or 'Polite Pushback'), NEVER put the target quiz word/answer in pill_title.\n"
+         . "3. CONSISTENT EXAMPLE: If pill_body gives an example, it must actually use the target pattern cleanly (do not swap in a random synonym like 'emerged' when teaching 'spring up'), while testing a DIFFERENT sentence/tense in the quiz.\n"
+         . "4. MANDATORY BLANK OR FULL SENTENCES: If the quiz is fill-in-the-blank, `question` MUST contain the full sentence with `___` (e.g. 'Dozens of AI startups have ___ in the last year.'). NEVER say 'Complete the sentence' without including the sentence and `___`! Alternatively, ask 'Which phrasing sounds most natural in a global team meeting?' with 4 complete sentences as options.\n"
+         . "5. PLAUSIBLE DISTRACTORS: All 4 options must be realistic B2/C1/C2 candidates (e.g., wrong preposition, wrong collocation, or wrong irregular form like 'sprang up' vs 'sprung up' after 'have'). Vary correct_index across 0, 1, 2, 3.";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
-        $usr = "Create a 60-second daily English pill and a challenging 4-option C1/C2 multiple-choice quiz based on this class item (translate any Portuguese note into English concept only):\n"
+        $usr = "Create a 45-second mobile English pill and a sharp C1/C2 quiz based on this class item (convert any Portuguese note into an English-only concept):\n"
              . "Type: {$type}\n"
              . "Original / Cue: {$item['prompt_wrong']}\n"
              . "Target C1/C2 form: {$item['target_correct']}\n"
-             . "Note: {$item['note']}\n"
-             . "Remember: pill_body must NOT give away the exact quiz answer.";
+             . "Note: {$item['note']}";
     } else {
-        $usr = "The student has mastered all queued class items! Create a fresh, high-impact C1/C2 Business or Everyday Idiom/Collocation daily pill and a 4-option multiple-choice quiz.";
+        $usr = "The student has mastered all queued class items! Create a fresh, high-impact C1/C2 tech/business collocation pill (under 45 words) and a 4-option multiple-choice quiz with a `___` sentence.";
     }
 
     $raw = call_groq($sys, $usr, true);
     if ($raw) {
         $parsed = json_decode($raw, true);
+        $valid_question = !empty($parsed['question'])
+            && !(stripos($parsed['question'], 'complete') !== false && strpos($parsed['question'], '___') === false);
         if (
             is_array($parsed)
             && !empty($parsed['pill_title'])
             && !empty($parsed['pill_body'])
-            && !empty($parsed['question'])
+            && $valid_question
             && isset($parsed['options']) && is_array($parsed['options']) && count($parsed['options']) === 4
             && isset($parsed['correct_index'])
         ) {
