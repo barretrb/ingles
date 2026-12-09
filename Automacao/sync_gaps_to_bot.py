@@ -36,6 +36,8 @@ def parse_markdown_items(md_text: str) -> list:
                 section = "gap"
             elif "vocabulário avançado" in low or "vocabulario avancado" in low:
                 section = "vocab"
+            elif "correções da professora" in low or "correcoes da professora" in low:
+                section = "correction"
             else:
                 section = None
             continue
@@ -79,10 +81,68 @@ def parse_markdown_items(md_text: str) -> list:
                     "source_date": current_date,
                 })
 
+        elif section == "correction" and line.startswith("* "):
+            clean = line[2:].strip().replace("**", "")
+            if ":" in clean:
+                topic, detail = clean.split(":", 1)
+                items.append({
+                    "type": "gap",
+                    "prompt_wrong": topic.strip(),
+                    "target_correct": detail.strip(),
+                    "note": f"Teacher Patricia correction ({topic.strip()})",
+                    "source_date": current_date,
+                })
+
     return items
 
 
-def sync_markdown_to_bot(md_text: str, cfg: dict) -> bool:
+ENGLISH_FILE_CURRENT_UNIT_ITEMS = [
+    {
+        "type": "gap",
+        "prompt_wrong": "We arranged a taxi coming at 6:30 / I'm waiting my friend to arrive",
+        "target_correct": "We arranged for a taxi to come / I'm waiting for my friend to arrive",
+        "note": "English File Advanced Unit 6A (p.152): arrange, wait, plan + for + object + to + verb",
+        "source_date": "EF-6A",
+    },
+    {
+        "type": "gap",
+        "prompt_wrong": "He made me to feel guilty / She let me to explain",
+        "target_correct": "He made me feel guilty / She let me explain",
+        "note": "English File Advanced Unit 6A (p.152): let/make + object + base verb (no 'to' in active)",
+        "source_date": "EF-6A",
+    },
+    {
+        "type": "gap",
+        "prompt_wrong": "We were made clean the servers",
+        "target_correct": "We were made to clean the servers",
+        "note": "English File Advanced Unit 6A (p.152): passive 'be made' requires 'to + verb'",
+        "source_date": "EF-6A",
+    },
+    {
+        "type": "gap",
+        "prompt_wrong": "I recommend to visit the client / We don't allow to eat here",
+        "target_correct": "I recommend visiting the client / We don't allow eating here",
+        "note": "English File Advanced Unit 6A (p.152): recommend/allow/advise + -ing when no object is used",
+        "source_date": "EF-6A",
+    },
+    {
+        "type": "gap",
+        "prompt_wrong": "The firewall prevented us to cross / I don't mind you to watch",
+        "target_correct": "The firewall prevented us from crossing / I don't mind you watching",
+        "note": "English File Advanced Unit 6A (p.152): prevent + object + from + -ing; mind/keep/risk + object + -ing",
+        "source_date": "EF-6A",
+    },
+    {
+        "type": "gap",
+        "prompt_wrong": "I want that you send me the report / I would hate that you think",
+        "target_correct": "I want you to send me the report / I would hate you to think",
+        "note": "English File Advanced Unit 6A (p.152): want / would like / would hate + object + to + verb (never 'that')",
+        "source_date": "EF-6A",
+    },
+]
+
+
+def sync_markdown_to_bot(md_text: str, cfg: dict, include_book_unit: bool = False) -> bool:
     sync_url = cfg.get("BOT_SYNC_URL")
     sync_secret = cfg.get("BOT_SYNC_SECRET")
     if not sync_url or not sync_secret:
@@ -90,6 +150,8 @@ def sync_markdown_to_bot(md_text: str, cfg: dict) -> bool:
         return False
 
     items = parse_markdown_items(md_text)
+    if include_book_unit:
+        items.extend(ENGLISH_FILE_CURRENT_UNIT_ITEMS)
     if not items:
         print("[BOT SYNC] Nenhum item de Gap Log ou Vocabulário encontrado para sincronizar.")
         return True
@@ -118,4 +180,4 @@ if __name__ == "__main__":
         cfg = json.load(f)
     with open(DEFAULT_TRACKER, "r", encoding="utf-8") as f:
         md = f.read()
-    sync_markdown_to_bot(md, cfg)
+    sync_markdown_to_bot(md, cfg, include_book_unit=True)

@@ -236,10 +236,11 @@ function generate_pill_and_quiz(?array $item): array {
          . "• FOR GRAMMAR / GAP ITEMS: `pill_title` is the workplace/life scenario ONLY. `pill_body` (max 25 words) MUST ONLY set the 1-line scene (e.g. 'You are debriefing a tough call with your VP. Pick the phrasing a native speaker would actually use.'). NEVER mention the grammar rule, prepositions, endings (-er/-ing), or target words in `pill_title` or `pill_body`—save the teaching rule for `explanation` AFTER they answer! If the source item has two separate fixes (e.g. 'A / B'), pick ONLY ONE fix to test cleanly (never combine both in one sentence). Then `question` asks: 'Which sentence sounds most natural?' and `options` are 4 COMPLETE, realistic sentences (only 1 is natural C1/C2; 3 have subtle Brazilian-English interference errors).\n"
          . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 short example. Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 COMPLETE, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar (e.g. wrong preposition, opposite meaning, or physical object where an abstract plan is needed)—NEVER write a second plausible collocation like 'devise a marketing campaign' alongside 'devise a protocol'.\n\n"
          . "STRICT QA RULES:\n"
-         . "1. ZERO JARGON & ZERO COMMA SPLICES: Never use academic terms ('direct object', 'gerund', 'past-tense', 'auxiliary', 'plural noun', 'collocates'). Keep `explanation` <= 25 words and teach the crisp pattern contrast after the answer.\n"
+         . "1. ZERO JARGON & ZERO COMMA SPLICES: Never use academic terms ('direct object', 'gerund', 'past-tense', 'auxiliary', 'plural noun', 'collocates').\n"
          . "2. ONLY 1 VALID OPTION: Check all 4 complete sentences carefully—ONLY ONE option may be both grammatically AND semantically natural.\n"
          . "3. REAL ENGLISH ONLY: Never invent fake words. Vary `correct_index` across 0, 1, 2, 3.\n"
-         . "4. CLEAN OPEN CHALLENGE: `practice_prompt` MUST NEVER contain `___` or leak the quiz answer—ask for 1 original sentence (text or voice) in a tech/work scenario.";
+         . "4. CONTRASTIVE EXPLANATION (MAX 45 WORDS): In `explanation`, give 1 short line explaining why the right option works, followed by 3 ultra-short bullet lines (using `•` and newlines, max 7 words each) showing why each of the other 3 letters (A/B/C/D) is wrong.\n"
+         . "5. CLEAN OPEN CHALLENGE: `practice_prompt` MUST NEVER contain `___` or leak the quiz answer—ask for 1 original sentence (text or voice) in a tech/work scenario.";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
@@ -261,7 +262,7 @@ function generate_pill_and_quiz(?array $item): array {
                     . "Check and FIX if needed:\n"
                     . "1. SPOILER CHECK: Does pill_title or pill_body hint at the grammar rule, preposition, or winning option? For grammar items, strip ALL grammar hints from pill_body so it ONLY sets a 1-line workplace/life scene.\n"
                     . "2. UNIQUE WINNER: Are all 4 `options` realistic, natural-length sentences (no cartoonish absurdities) where ONLY ONE is both grammatically and semantically valid? Fix any ambiguous option.\n"
-                    . "3. ZERO JARGON: Remove any grammar jargon ('direct object', 'gerund', 'past-tense', 'auxiliary', 'collocates', 'comparative') and comma splices. Keep pill_body <= 35 words and explanation <= 25 words.\n"
+                    . "3. ZERO JARGON: Remove any grammar jargon ('direct object', 'gerund', 'past-tense', 'auxiliary', 'collocates', 'comparative') and comma splices. Keep pill_body <= 35 words. Ensure `explanation` (max 45 words) has 1 line for the right answer + 3 short `•` bullet lines explaining why each of the other 3 options fails.\n"
                     . "4. CLEAN CHALLENGE: Ensure `practice_prompt` has NO `___` and natural English.";
             $qa_raw = call_groq($qa_sys, json_encode($parsed, JSON_UNESCAPED_UNICODE), true);
             if ($qa_raw) {
