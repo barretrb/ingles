@@ -247,9 +247,27 @@ function generate_pill_and_quiz(?array $item): array {
 
     // Deterministic fallback if Groq is temporarily unavailable
     if ($item !== null) {
+        $target = htmlspecialchars($item['target_correct'], ENT_QUOTES, 'UTF-8');
+        if (($item['type'] ?? 'gap') === 'vocab') {
+            return [
+                'pill_title' => 'C1/C2 Vocabulary Upgrade',
+                'pill_body' => "Focus on using <b>{$target}</b> naturally in executive or everyday conversation.",
+                'question' => "Which phrase best demonstrates natural C1/C2 usage?",
+                'options' => [
+                    $item['target_correct'],
+                    "It is more better like this",
+                    "I did a big mistake about it",
+                    "Why do you don't tell me"
+                ],
+                'correct_index' => 0,
+                'explanation' => "<b>{$target}</b> is the accurate C1/C2 expression.",
+                'practice_prompt' => "Reply with a text or voice note using: {$item['target_correct']}"
+            ];
+        }
+        $wrong = htmlspecialchars($item['prompt_wrong'], ENT_QUOTES, 'UTF-8');
         return [
             'pill_title' => 'C1/C2 Upgrade Review',
-            'pill_body' => "Instead of saying <i>{$item['prompt_wrong']}</i>, native speakers naturally say <b>{$item['target_correct']}</b>.",
+            'pill_body' => "Instead of saying <i>{$wrong}</i>, native speakers naturally say <b>{$target}</b>.",
             'question' => "Which option sounds most natural in C1/C2 English?",
             'options' => [
                 $item['target_correct'],
@@ -258,8 +276,8 @@ function generate_pill_and_quiz(?array $item): array {
                 "I did a big mistake about it"
             ],
             'correct_index' => 0,
-            'explanation' => "<b>{$item['target_correct']}</b> is the idiomatic, accurate C1/C2 phrasing.",
-            'practice_prompt' => "Reply with one original sentence using: {$item['target_correct']}"
+            'explanation' => "<b>{$target}</b> is the idiomatic, accurate C1/C2 phrasing.",
+            'practice_prompt' => "Reply with one original sentence (text or voice note) using: {$item['target_correct']}"
         ];
     }
 
@@ -425,11 +443,29 @@ function send_warmup_brief(array $state, int $chat_id): array {
     $top = array_slice($items, 0, 3);
 
     $lines = "";
-    foreach ($top as $idx => $it) {
-        $n = $idx + 1;
-        $wrong = htmlspecialchars($it['prompt_wrong'], ENT_QUOTES, 'UTF-8');
-        $right = htmlspecialchars($it['target_correct'], ENT_QUOTES, 'UTF-8');
-        $lines .= "{$n}. ❌ <i>{$wrong}</i> → ✅ <b>{$right}</b>\n";
+    if (!empty($top)) {
+        $sys = "You are a C2 English coach. Rewrite these learning items 100% in natural English (NO Portuguese allowed at all). Return ONLY valid JSON with key 'items' (array of objects with 'wrong_or_cue' and 'target', concise strings).";
+        $raw = call_groq($sys, json_encode($top, JSON_UNESCAPED_UNICODE), true);
+        $parsed = $raw ? json_decode($raw, true) : null;
+
+        if (is_array($parsed) && !empty($parsed['items']) && is_array($parsed['items'])) {
+            foreach ($parsed['items'] as $idx => $it) {
+                $n = $idx + 1;
+                $cue = htmlspecialchars((string)($it['wrong_or_cue'] ?? ''), ENT_QUOTES, 'UTF-8');
+                $tgt = htmlspecialchars((string)($it['target'] ?? ''), ENT_QUOTES, 'UTF-8');
+                if ($cue !== '' && $tgt !== '') {
+                    $lines .= "{$n}. ❌ <i>{$cue}</i> → ✅ <b>{$tgt}</b>\n";
+                }
+            }
+        }
+
+        if ($lines === "") {
+            foreach ($top as $idx => $it) {
+                $n = $idx + 1;
+                $right = htmlspecialchars($it['target_correct'], ENT_QUOTES, 'UTF-8');
+                $lines .= "{$n}. ✅ <b>{$right}</b>\n";
+            }
+        }
     }
     if ($lines === "") {
         $lines = "All queued gaps are mastered! Focus on using natural C1/C2 connectors today.\n";
