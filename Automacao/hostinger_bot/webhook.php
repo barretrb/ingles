@@ -213,17 +213,21 @@ if (isset($update['message']['text'])) {
     // Any other non-command text: treat as active sentence practice!
     $eval = evaluate_practice_sentence($text, $state['last_pill_context'] ?? null);
     $score = (int)($eval['score'] ?? 8);
-    $bonus_xp = $score >= 8 ? 20 : 15;
-    $streak_bonus = update_streak($state);
+    $passed = $score >= 7;
+    $bonus_xp = $passed ? ($score >= 9 ? 20 : 15) : 5;
+    $streak_bonus = $passed ? update_streak($state) : 0;
     $total_gain = $bonus_xp + $streak_bonus;
     $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
     save_state($state);
 
     $lvl = get_level_info((int)$state['xp']);
-    $reply = "✍️ <b>Sentence Review</b> · Score: <b>{$score}/10</b> (+{$total_gain} XP)\n\n"
-           . "💬 " . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n\n"
-           . "✨ <b>C2 Polish:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
-           . "🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
+    $xp_label = $passed ? "+{$total_gain} XP" : "+{$total_gain} XP effort";
+    $retry_line = $passed ? '' : "\n\nTry replying with the upgrade above to score 7+!";
+    $reply = "✍️ <b>Sentence Review</b> · {$score}/10 ({$xp_label})\n\n"
+           . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n\n"
+           . "<b>Upgrade:</b> <i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>"
+           . $retry_line . "\n\n"
+           . "Streak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
     tg_send($chat_id, $reply);
     exit('OK');
 }
@@ -248,33 +252,46 @@ if (isset($update['message']['voice']) || isset($update['message']['audio'])) {
 
     $eval = evaluate_voice_note($transcript, $state['last_pill_context'] ?? null);
     $score = (int)($eval['score'] ?? 8);
-    $bonus_xp = $score >= 8 ? 30 : 25;
-    $streak_bonus = update_streak($state);
-    $total_gain = $bonus_xp + $streak_bonus;
-    $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
-    $board_ev = advance_board_and_chest($state, 'voice');
+    $passed = $score >= 7;
+
+    if ($passed) {
+        $bonus_xp = $score >= 9 ? 30 : 25;
+        $streak_bonus = update_streak($state);
+        $total_gain = $bonus_xp + $streak_bonus;
+        $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
+        $board_ev = advance_board_and_chest($state, 'voice');
+    } else {
+        $total_gain = 5;
+        $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
+        $board_ev = ['chest_opened' => false, 'boss_cleared' => null, 'checkpoint' => false, 'season_cleared' => false];
+    }
     save_state($state);
 
     $lvl = get_level_info((int)$state['xp']);
     $key_upgrade = htmlspecialchars($eval['key_upgrade'] ?? 'Great phrasing!', ENT_QUOTES, 'UTF-8');
+    $xp_label = $passed ? "+{$total_gain} XP" : "+{$total_gain} XP effort";
+
     $extra_notes = '';
     if ($board_ev['chest_opened']) {
-        $extra_notes .= "\n🎁 <b>Daily Chest Opened!</b> (+20 XP & +1 extra tile)";
+        $extra_notes .= "\n\n🎁 <b>Daily Chest Opened!</b> (+20 XP & +1 extra tile)";
     }
     if ($board_ev['boss_cleared']) {
         $extra_notes .= "\n⚔️ <b>Boss Tile {$board_ev['boss_cleared']} Cleared!</b> (+30 XP & +1 Streak Freeze)";
     }
+    if (!$passed) {
+        $extra_notes .= "\n\nRepeat the upgrade above in 1 quick voice note (7+/10) to unlock +25 XP and your Daily Chest!";
+    }
 
-    $reply = "🎙️ <b>Speaking Review</b> · Score: <b>{$score}/10</b> (+{$total_gain} XP)\n\n"
-           . "📝 <b>What I heard:</b>\n<i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
-           . "💬 " . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n"
-           . "🎯 <b>Key Fix:</b> {$key_upgrade}\n\n"
-           . "✨ <b>C2 Spoken Upgrade:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>"
+    $reply = "🎙️ <b>Speaking Review</b> · {$score}/10 ({$xp_label})\n\n"
+           . "<b>Heard:</b> <i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n"
+           . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n"
+           . "<b>Fix:</b> {$key_upgrade}\n"
+           . "<b>Upgrade:</b> <i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>"
            . $extra_notes
-           . "\n\n🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']}) · 🗺️ Tile {$state['board_pos']}/30";
+           . "\n\nStreak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']}) · Tile {$state['board_pos']}/30";
     tg_send($chat_id, $reply);
 
-    if ($board_ev['chest_opened'] || $board_ev['boss_cleared'] || $board_ev['checkpoint'] || $board_ev['season_cleared']) {
+    if ($passed && ($board_ev['chest_opened'] || $board_ev['boss_cleared'] || $board_ev['checkpoint'] || $board_ev['season_cleared'])) {
         $cap = $board_ev['season_cleared']
             ? "🏆 <b>Season Cleared!</b> +100 XP Bonus — Welcome to Season {$state['season']}!"
             : ($board_ev['chest_opened'] ? "🎁 <b>Daily Chest Opened!</b>" : "🗺️ <b>Board Update · Tile {$state['board_pos']}/30</b>");
