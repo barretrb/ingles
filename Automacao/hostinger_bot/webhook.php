@@ -68,6 +68,7 @@ if (isset($update['callback_query'])) {
         $state['xp'] = ($state['xp'] ?? 0) + $earned_xp;
 
         $updated_item = apply_srs_result($state, $pending['item_id'] ?? null, $is_correct);
+        $board_ev = advance_board_and_chest($state, 'quiz');
         save_state($state);
 
         // Remove buttons from the quiz message
@@ -107,6 +108,13 @@ if (isset($update['callback_query'])) {
                . $practice_line;
 
         tg_send($chat_id, $reply);
+
+        if ($board_ev['chest_opened'] || $board_ev['checkpoint'] || $board_ev['season_cleared']) {
+            $cap = $board_ev['chest_opened']
+                ? "🎁 <b>Daily Chest Opened!</b> (+{$board_ev['bonus_xp']} XP & +{$board_ev['tiles_gained']} tiles)"
+                : "🏁 <b>Checkpoint Reached!</b> Tile {$state['board_pos']}/30";
+            tg_send_board_card($chat_id, $state, $cap);
+        }
     }
     exit('OK');
 }
@@ -148,6 +156,12 @@ if (isset($update['message']['text'])) {
         exit('OK');
     }
 
+    if ($text === '/board') {
+        $pos = (int)($state['board_pos'] ?? 0);
+        tg_send_board_card($chat_id, $state, "🗺️ <b>Season {$state['season']} · Tile {$pos}/30</b>");
+        exit('OK');
+    }
+
     if ($text === '/stats') {
         $lvl = get_level_info((int)$state['xp']);
         $items = $state['items'] ?? [];
@@ -183,6 +197,7 @@ if (isset($update['message']['text'])) {
         $help = "🤖 <b>Available Commands</b>\n\n"
               . "/quiz — Start a fresh pill & quiz\n"
               . "/warmup — 60s pre-class warm-up (last 3 gaps + speaking prompt)\n"
+              . "/board — View your 30-day board & Daily Chest progress\n"
               . "/stats — Check your XP, streak & mastery\n"
               . "/help — Show this message\n\n"
               . "💡 <i>Tip:</i> Send a text (+15 XP) or 🎙️ <b>voice note</b> (+25 XP) anytime in English for instant C1/C2 feedback!";
@@ -232,18 +247,34 @@ if (isset($update['message']['voice']) || isset($update['message']['audio'])) {
     $streak_bonus = update_streak($state);
     $total_gain = $bonus_xp + $streak_bonus;
     $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
+    $board_ev = advance_board_and_chest($state, 'voice');
     save_state($state);
 
     $lvl = get_level_info((int)$state['xp']);
     $key_upgrade = htmlspecialchars($eval['key_upgrade'] ?? 'Great phrasing!', ENT_QUOTES, 'UTF-8');
+    $extra_notes = '';
+    if ($board_ev['chest_opened']) {
+        $extra_notes .= "\n🎁 <b>Daily Chest Opened!</b> (+20 XP & +1 extra tile)";
+    }
+    if ($board_ev['boss_cleared']) {
+        $extra_notes .= "\n⚔️ <b>Boss Tile {$board_ev['boss_cleared']} Cleared!</b> (+30 XP & +1 Streak Freeze)";
+    }
 
     $reply = "🎙️ <b>Speaking Review</b> · Score: <b>{$score}/10</b> (+{$total_gain} XP)\n\n"
            . "📝 <b>What I heard:</b>\n<i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
            . "💬 " . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n"
            . "🎯 <b>Key Fix:</b> {$key_upgrade}\n\n"
-           . "✨ <b>C2 Spoken Upgrade:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
-           . "🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
+           . "✨ <b>C2 Spoken Upgrade:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>"
+           . $extra_notes
+           . "\n\n🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']}) · 🗺️ Tile {$state['board_pos']}/30";
     tg_send($chat_id, $reply);
+
+    if ($board_ev['chest_opened'] || $board_ev['boss_cleared'] || $board_ev['checkpoint'] || $board_ev['season_cleared']) {
+        $cap = $board_ev['season_cleared']
+            ? "🏆 <b>Season Cleared!</b> +100 XP Bonus — Welcome to Season {$state['season']}!"
+            : ($board_ev['chest_opened'] ? "🎁 <b>Daily Chest Opened!</b>" : "🗺️ <b>Board Update · Tile {$state['board_pos']}/30</b>");
+        tg_send_board_card($chat_id, $state, $cap);
+    }
     exit('OK');
 }
 

@@ -28,6 +28,15 @@ function default_state(): array {
         'total_correct' => 0,
         'pending_quiz' => null,
         'last_pill_context' => null,
+        'board_pos' => 0,
+        'season' => 1,
+        'boss_cleared' => [],
+        'daily_chest' => [
+            'date' => date('Y-m-d'),
+            'quiz_done' => false,
+            'voice_done' => false,
+            'opened' => false
+        ],
         'items' => []
     ];
 }
@@ -477,6 +486,277 @@ function send_warmup_brief(array $state, int $chat_id): array {
          . "🎙️ <b>Speaking Warm-Up (+25 XP):</b>\n"
          . "Send me a 30–45s voice note summarizing your week or using one of the targets above!";
     return tg_send($chat_id, $msg);
+}
+
+function advance_board_and_chest(array &$state, string $action): array {
+    $today = date('Y-m-d');
+    if (($state['daily_chest']['date'] ?? '') !== $today) {
+        $state['daily_chest'] = [
+            'date' => $today,
+            'quiz_done' => false,
+            'voice_done' => false,
+            'opened' => false
+        ];
+    }
+
+    $events = [
+        'tiles_gained' => 0,
+        'chest_opened' => false,
+        'boss_cleared' => null,
+        'checkpoint' => false,
+        'season_cleared' => false,
+        'bonus_xp' => 0,
+    ];
+
+    $old_pos = (int)($state['board_pos'] ?? 0);
+
+    if ($action === 'quiz' && empty($state['daily_chest']['quiz_done'])) {
+        $state['daily_chest']['quiz_done'] = true;
+        $events['tiles_gained'] += 1;
+    } elseif ($action === 'voice' && empty($state['daily_chest']['voice_done'])) {
+        $state['daily_chest']['voice_done'] = true;
+        $events['tiles_gained'] += 1;
+    }
+
+    if (
+        !empty($state['daily_chest']['quiz_done'])
+        && !empty($state['daily_chest']['voice_done'])
+        && empty($state['daily_chest']['opened'])
+    ) {
+        $state['daily_chest']['opened'] = true;
+        $events['chest_opened'] = true;
+        $events['tiles_gained'] += 1;
+        $events['bonus_xp'] += 20;
+    }
+
+    $new_pos = min(30, $old_pos + $events['tiles_gained']);
+    $state['board_pos'] = $new_pos;
+
+    // Check Boss tiles (7, 14, 21, 28) on voice action
+    $boss_tiles = [7, 14, 21, 28];
+    $cleared = $state['boss_cleared'] ?? [];
+    if ($action === 'voice') {
+        foreach ($boss_tiles as $bt) {
+            if ($new_pos >= $bt && !in_array($bt, $cleared, true)) {
+                $cleared[] = $bt;
+                $state['boss_cleared'] = $cleared;
+                $state['streak_freezes'] = ($state['streak_freezes'] ?? 0) + 1;
+                $events['boss_cleared'] = $bt;
+                $events['bonus_xp'] += 30;
+                break;
+            }
+        }
+    }
+
+    // Check 5-tile checkpoints (5, 10, 15, 20, 25, 30)
+    foreach ([5, 10, 15, 20, 25, 30] as $cp) {
+        if ($old_pos < $cp && $new_pos >= $cp) {
+            $events['checkpoint'] = true;
+            break;
+        }
+    }
+
+    if ($new_pos >= 30 && $old_pos < 30) {
+        $events['season_cleared'] = true;
+        $events['bonus_xp'] += 100;
+        $state['season'] = ($state['season'] ?? 1) + 1;
+        $state['board_pos'] = 0;
+        $state['boss_cleared'] = [];
+    }
+
+    if ($events['bonus_xp'] > 0) {
+        $state['xp'] = ($state['xp'] ?? 0) + $events['bonus_xp'];
+    }
+
+    return $events;
+}
+
+function render_board_png(array $state): ?string {
+    if (!extension_loaded('gd')) {
+        return null;
+    }
+
+    $w = 900;
+    $h = 540;
+    $im = imagecreatetruecolor($w, $h);
+    imageantialias($im, true);
+
+    $bg        = imagecolorallocate($im, 15, 23, 42);    // #0F172A
+    $panel     = imagecolorallocate($im, 30, 41, 59);    // #1E293B
+    $border    = imagecolorallocate($im, 51, 65, 85);    // #334155
+    $white     = imagecolorallocate($im, 248, 250, 252);
+    $muted     = imagecolorallocate($im, 148, 163, 184);
+    $cyan      = imagecolorallocate($im, 56, 189, 248);  // #38BDF8
+    $emerald   = imagecolorallocate($im, 16, 185, 129);  // #10B981
+    $emeraldDk = imagecolorallocate($im, 6, 78, 59);
+    $gold      = imagecolorallocate($im, 245, 158, 11);  // #F59E0B
+    $goldDk    = imagecolorallocate($im, 120, 53, 15);
+    $coral     = imagecolorallocate($im, 244, 63, 94);   // #F43F5E
+    $coralDk   = imagecolorallocate($im, 136, 19, 55);
+    $indigo    = imagecolorallocate($im, 99, 102, 241);  // #6366F1
+
+    imagefilledrectangle($im, 0, 0, $w, $h, $bg);
+
+    // Header bar
+    imagefilledrectangle($im, 20, 16, $w - 20, 78, $panel);
+    imagerectangle($im, 20, 16, $w - 20, 78, $border);
+
+    $season = (int)($state['season'] ?? 1);
+    $xp = (int)($state['xp'] ?? 0);
+    $streak = (int)($state['streak'] ?? 0);
+    $lvl = get_level_info($xp);
+    $pos = (int)($state['board_pos'] ?? 0);
+
+    imagestring($im, 5, 36, 28, "ENGLISH MASTERY - 30-DAY BOARD (SEASON {$season})", $cyan);
+    imagestring($im, 3, 36, 52, "Lv.{$lvl['level']} {$lvl['title']}  |  {$xp} XP  |  Streak: {$streak}d  |  Tile: {$pos}/30", $white);
+
+    // 5 rows x 6 cols snake board
+    $cols = 6;
+    $rows = 5;
+    $tileW = 122;
+    $tileH = 62;
+    $gapX = 18;
+    $gapY = 14;
+    $startX = 36;
+    $startY = 98;
+
+    $boss_tiles = [7, 14, 21, 28];
+    $checkpoints = [5, 10, 15, 20, 25, 30];
+    $centers = [];
+
+    for ($n = 1; $n <= 30; $n++) {
+        $idx = $n - 1;
+        $r = intdiv($idx, $cols);
+        $c = $idx % $cols;
+        if ($r % 2 === 1) {
+            $c = ($cols - 1) - $c; // Snake direction
+        }
+        $x = $startX + $c * ($tileW + $gapX);
+        $y = $startY + $r * ($tileH + $gapY);
+        $centers[$n] = [$x + intdiv($tileW, 2), $y + intdiv($tileH, 2)];
+    }
+
+    // Draw path connectors
+    imagesetthickness($im, 4);
+    for ($n = 1; $n < 30; $n++) {
+        $lineColor = ($n < $pos) ? $emerald : $border;
+        imageline($im, $centers[$n][0], $centers[$n][1], $centers[$n + 1][0], $centers[$n + 1][1], $lineColor);
+    }
+    imagesetthickness($im, 1);
+
+    // Draw tiles
+    for ($n = 1; $n <= 30; $n++) {
+        $idx = $n - 1;
+        $r = intdiv($idx, $cols);
+        $c = $idx % $cols;
+        if ($r % 2 === 1) {
+            $c = ($cols - 1) - $c;
+        }
+        $x = $startX + $c * ($tileW + $gapX);
+        $y = $startY + $r * ($tileH + $gapY);
+
+        $is_done = ($n <= $pos);
+        $is_curr = ($n === $pos);
+        $is_boss = in_array($n, $boss_tiles, true);
+        $is_cp   = in_array($n, $checkpoints, true);
+
+        $fill = $panel;
+        $stroke = $border;
+        if ($is_done) {
+            $fill = $emeraldDk;
+            $stroke = $emerald;
+        } elseif ($is_boss) {
+            $fill = $coralDk;
+            $stroke = $coral;
+        } elseif ($is_cp) {
+            $fill = $goldDk;
+            $stroke = $gold;
+        }
+        if ($is_curr) {
+            $fill = $indigo;
+            $stroke = $gold;
+        }
+
+        imagefilledrectangle($im, $x, $y, $x + $tileW, $y + $tileH, $fill);
+        imagesetthickness($im, $is_curr ? 3 : 2);
+        imagerectangle($im, $x, $y, $x + $tileW, $y + $tileH, $stroke);
+        imagesetthickness($im, 1);
+
+        $label = (string)$n;
+        $tag = '';
+        if ($is_curr) {
+            $tag = 'YOU';
+        } elseif ($is_boss) {
+            $tag = 'BOSS';
+        } elseif ($n === 30) {
+            $tag = 'GOAL';
+        } elseif ($is_cp) {
+            $tag = 'CHEST';
+        } elseif ($is_done) {
+            $tag = 'OK';
+        }
+
+        imagestring($im, 4, $x + 10, $y + 8, $label, $white);
+        if ($tag !== '') {
+            $tagColor = $is_curr ? $gold : ($is_done ? $emerald : ($is_boss ? $coral : $muted));
+            imagestring($im, 2, $x + 10, $y + 36, $tag, $tagColor);
+        }
+    }
+
+    // Footer bar: Daily Chest status
+    $today = date('Y-m-d');
+    $chest = $state['daily_chest'] ?? [];
+    $sameDay = (($chest['date'] ?? '') === $today);
+    $qDone = $sameDay && !empty($chest['quiz_done']);
+    $vDone = $sameDay && !empty($chest['voice_done']);
+    $opened = $sameDay && !empty($chest['opened']);
+
+    imagefilledrectangle($im, 20, 476, $w - 20, 522, $panel);
+    imagerectangle($im, 20, 476, $w - 20, 522, $opened ? $gold : $border);
+
+    $qTxt = $qDone ? '[DONE]' : '[TODO]';
+    $vTxt = $vDone ? '[DONE]' : '[TODO]';
+    $chestTxt = $opened
+        ? 'DAILY CHEST OPENED! (+20 XP & +1 Tile)'
+        : "DAILY CHEST: Quiz {$qTxt} + Voice {$vTxt} -> +20 XP Bonus";
+    imagestring($im, 4, 36, 491, $chestTxt, $opened ? $gold : $white);
+
+    $tmp = sys_get_temp_dir() . '/board_' . uniqid('', true) . '.png';
+    imagepng($im, $tmp);
+    imagedestroy($im);
+    return $tmp;
+}
+
+function tg_send_board_card(int $chat_id, array $state, string $caption = ''): void {
+    $png = render_board_png($state);
+    if ($png && file_exists($png)) {
+        try {
+            $url = 'https://api.telegram.org/bot' . TELEGRAM_BOT_TOKEN . '/sendPhoto';
+            $ch = curl_init($url);
+            $post = [
+                'chat_id' => $chat_id,
+                'photo' => new CURLFile($png, 'image/png', 'board.png'),
+                'caption' => $caption,
+                'parse_mode' => 'HTML'
+            ];
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $post,
+                CURLOPT_TIMEOUT => 20,
+            ]);
+            curl_exec($ch);
+            curl_close($ch);
+        } finally {
+            @unlink($png);
+        }
+        return;
+    }
+
+    // Text fallback if GD unavailable
+    $pos = (int)($state['board_pos'] ?? 0);
+    $bar = str_repeat('🟩', min(15, intdiv($pos, 2))) . str_repeat('⬜', max(0, 15 - intdiv($pos, 2)));
+    tg_send($chat_id, ($caption ? $caption . "\n\n" : '') . "🗺️ <b>Board Progress: {$pos}/30</b>\n{$bar}");
 }
 
 function apply_srs_result(array &$state, ?string $item_id, bool $is_correct): ?array {
