@@ -233,11 +233,11 @@ function pick_due_item(array $state): ?array {
 function generate_pill_and_quiz(?array $item): array {
     $sys = "You are an executive C2 English coach for a Brazilian tech professional. Everything you write MUST be 100% in natural, crisp English (ZERO Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt.\n\n"
          . "STRICT PEDAGOGICAL QA RULES:\n"
-         . "1. NO WALL OF TEXT: pill_body must be max 2-3 short lines (under 45 words total). Use concrete tech/work/everyday examples, NEVER abstract grammar jargon (no 'present and past constructions').\n"
+         . "1. NO WALL OF TEXT: pill_body must be max 2 short lines (under 40 words total): 1 crisp line explaining the meaning/rule + 1 natural example sentence. NEVER use abstract grammar jargon.\n"
          . "2. NO SPOILERS: pill_title must name the scenario/theme (e.g. 'Rapid Market Growth' or 'Polite Pushback'), NEVER put the target quiz word/answer in pill_title.\n"
-         . "3. CONSISTENT EXAMPLE: If pill_body gives an example, it must actually use the target pattern cleanly (do not swap in a random synonym like 'emerged' when teaching 'spring up'), while testing a DIFFERENT sentence/tense in the quiz.\n"
+         . "3. NATURAL COLLOCATIONS ONLY: Only use the target word/phrase in a context where native speakers genuinely say it (e.g. 'AI startups spring up', NOT 'microservices spring up on our architecture').\n"
          . "4. MANDATORY BLANK OR FULL SENTENCES: If the quiz is fill-in-the-blank, `question` MUST contain the full sentence with `___` (e.g. 'Dozens of AI startups have ___ in the last year.'). NEVER say 'Complete the sentence' without including the sentence and `___`! Alternatively, ask 'Which phrasing sounds most natural in a global team meeting?' with 4 complete sentences as options.\n"
-         . "5. PLAUSIBLE DISTRACTORS: All 4 options must be realistic B2/C1/C2 candidates (e.g., wrong preposition, wrong collocation, or wrong irregular form like 'sprang up' vs 'sprung up' after 'have'). Vary correct_index across 0, 1, 2, 3.";
+         . "5. REAL ENGLISH DISTRACTORS ONLY: NEVER invent fake/non-existent words (like 'sprung uped', 'goed', 'buyed'). All 4 options MUST be real English words or real grammatical forms (e.g. 'spring up', 'sprang up', 'sprung up', 'springing up', or 4 distinct real idioms/prepositions). Vary correct_index across 0, 1, 2, 3.";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
