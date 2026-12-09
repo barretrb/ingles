@@ -110,7 +110,7 @@ if (isset($update['callback_query'])) {
             ? htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
             : "Tell me in 1 sentence about a real situation from your work using this.";
 
-        $bubble2 = "🎙️ <b>Your turn</b> (+15 XP text / +25 XP voice)\n\n"
+        $bubble2 = "🎙️ <b>Your turn</b> · +15 text | +25 voice XP\n\n"
                  . $challenge_text;
         tg_send($chat_id, $bubble2);
 
