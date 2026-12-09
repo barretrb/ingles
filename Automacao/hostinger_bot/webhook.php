@@ -97,8 +97,8 @@ if (isset($update['callback_query'])) {
         }
 
         $practice_line = !empty($pending['practice_prompt'])
-            ? "\n\n✍️ <b>Active Challenge (+15 XP):</b>\n" . htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
-            : "\n\n✍️ <b>Active Challenge (+15 XP):</b>\nReply with your own sentence using this structure!";
+            ? "\n\n✍️ <b>Active Challenge (+15 XP text / +25 XP 🎙️ voice):</b>\n" . htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
+            : "\n\n✍️ <b>Active Challenge (+15 XP text / +25 XP 🎙️ voice):</b>\nReply with your own sentence (text or voice note)!";
 
         $reply = "{$status_line}\n\n"
                . "💡 " . $pending['explanation']
@@ -143,6 +143,11 @@ if (isset($update['message']['text'])) {
         exit('OK');
     }
 
+    if ($text === '/warmup') {
+        send_warmup_brief($state, $chat_id);
+        exit('OK');
+    }
+
     if ($text === '/stats') {
         $lvl = get_level_info((int)$state['xp']);
         $items = $state['items'] ?? [];
@@ -177,9 +182,10 @@ if (isset($update['message']['text'])) {
     if ($text === '/help') {
         $help = "🤖 <b>Available Commands</b>\n\n"
               . "/quiz — Start a fresh pill & quiz\n"
+              . "/warmup — 60s pre-class warm-up (last 3 gaps + speaking prompt)\n"
               . "/stats — Check your XP, streak & mastery\n"
               . "/help — Show this message\n\n"
-              . "💡 <i>Tip:</i> Reply anytime with an English sentence to get instant C1/C2 feedback and earn +15 XP!";
+              . "💡 <i>Tip:</i> Send a text (+15 XP) or 🎙️ <b>voice note</b> (+25 XP) anytime in English for instant C1/C2 feedback!";
         tg_send($chat_id, $help);
         exit('OK');
     }
@@ -199,6 +205,46 @@ if (isset($update['message']['text'])) {
            . "✨ <b>C2 Polish:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
            . "🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
     tg_send($chat_id, $reply);
+    exit('OK');
+}
+
+// 3. Handle Voice Notes & Audio Messages (Active Speaking Practice!)
+if (isset($update['message']['voice']) || isset($update['message']['audio'])) {
+    $chat_id = (int)$update['message']['chat']['id'];
+    $media = $update['message']['voice'] ?? $update['message']['audio'];
+    $file_id = $media['file_id'] ?? '';
+
+    if (empty($state['chat_id'])) {
+        $state['chat_id'] = $chat_id;
+    }
+
+    tg_request('sendChatAction', ['chat_id' => $chat_id, 'action' => 'typing']);
+    $transcript = $file_id !== '' ? transcribe_telegram_voice($file_id) : null;
+
+    if (!$transcript) {
+        tg_send($chat_id, "🎙️ I couldn't hear that clearly. Please try sending a short voice note again (up to 60s)!");
+        exit('OK');
+    }
+
+    $eval = evaluate_voice_note($transcript, $state['last_pill_context'] ?? null);
+    $score = (int)($eval['score'] ?? 8);
+    $bonus_xp = $score >= 8 ? 30 : 25;
+    $streak_bonus = update_streak($state);
+    $total_gain = $bonus_xp + $streak_bonus;
+    $state['xp'] = ($state['xp'] ?? 0) + $total_gain;
+    save_state($state);
+
+    $lvl = get_level_info((int)$state['xp']);
+    $key_upgrade = htmlspecialchars($eval['key_upgrade'] ?? 'Great phrasing!', ENT_QUOTES, 'UTF-8');
+
+    $reply = "🎙️ <b>Speaking Review</b> · Score: <b>{$score}/10</b> (+{$total_gain} XP)\n\n"
+           . "📝 <b>What I heard:</b>\n<i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "💬 " . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n"
+           . "🎯 <b>Key Fix:</b> {$key_upgrade}\n\n"
+           . "✨ <b>C2 Spoken Upgrade:</b>\n<i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "🔥 Streak: <b>{$state['streak']}d</b> · ⚡ Total: <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
+    tg_send($chat_id, $reply);
+    exit('OK');
 }
 
 http_response_code(200);

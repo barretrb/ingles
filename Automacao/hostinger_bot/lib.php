@@ -340,6 +340,109 @@ function evaluate_practice_sentence(string $sentence, ?string $context): array {
     ];
 }
 
+function transcribe_telegram_voice(string $file_id): ?string {
+    $info = tg_request('getFile', ['file_id' => $file_id]);
+    if (empty($info['ok']) || empty($info['result']['file_path'])) {
+        return null;
+    }
+
+    $file_url = 'https://api.telegram.org/file/bot' . TELEGRAM_BOT_TOKEN . '/' . $info['result']['file_path'];
+    $ch = curl_init($file_url);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $audio_bytes = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($audio_bytes === false || $code !== 200 || strlen($audio_bytes) < 100) {
+        return null;
+    }
+
+    $tmp = sys_get_temp_dir() . '/tg_voice_' . uniqid('', true) . '.ogg';
+    file_put_contents($tmp, $audio_bytes);
+
+    try {
+        $ch2 = curl_init('https://api.groq.com/openai/v1/audio/transcriptions');
+        $post = [
+            'file' => new CURLFile($tmp, 'audio/ogg', 'voice.ogg'),
+            'model' => 'whisper-large-v3-turbo',
+            'language' => 'en',
+            'response_format' => 'json',
+        ];
+        curl_setopt_array($ch2, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST => true,
+            CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . GROQ_API_KEY],
+            CURLOPT_POSTFIELDS => $post,
+            CURLOPT_TIMEOUT => 30,
+        ]);
+        $res = curl_exec($ch2);
+        $w_code = curl_getinfo($ch2, CURLINFO_HTTP_CODE);
+        curl_close($ch2);
+
+        if ($res === false || $w_code !== 200) {
+            return null;
+        }
+        $data = json_decode($res, true);
+        $text = trim((string)($data['text'] ?? ''));
+        return $text !== '' ? $text : null;
+    } finally {
+        if (file_exists($tmp)) {
+            @unlink($tmp);
+        }
+    }
+}
+
+function evaluate_voice_note(string $transcript, ?string $context): array {
+    $sys = "You are an executive C2 English speaking coach. Reply 100% in English. Evaluate the student's spoken transcript for grammar, natural collocations, and C1/C2 fluency. Ignore minor punctuation artifacts from transcription. Return ONLY valid JSON with keys: score (integer 1-10), feedback (max 2 crisp sentences), key_upgrade (1 short 'instead of X -> say Y' tip, or 'Great phrasing!' if none), polished (a natural C2 spoken version of what they said).";
+    $ctx = $context ?: 'Spontaneous C1/C2 speaking practice';
+    $usr = "Context: {$ctx}\nSpoken transcript: \"{$transcript}\"";
+
+    $raw = call_groq($sys, $usr, true);
+    if ($raw) {
+        $parsed = json_decode($raw, true);
+        if (is_array($parsed) && isset($parsed['score'], $parsed['feedback'], $parsed['polished'])) {
+            return $parsed;
+        }
+    }
+    return [
+        'score' => 8,
+        'feedback' => 'Solid speaking practice! Keep pushing for spontaneous output.',
+        'key_upgrade' => 'Keep focusing on natural collocations.',
+        'polished' => $transcript
+    ];
+}
+
+function send_warmup_brief(array $state, int $chat_id): array {
+    $items = array_values(array_filter($state['items'] ?? [], function ($it) {
+        return empty($it['mastered']);
+    }));
+    usort($items, function ($a, $b) {
+        return strcmp($b['source_date'] ?? '', $a['source_date'] ?? '');
+    });
+    $top = array_slice($items, 0, 3);
+
+    $lines = "";
+    foreach ($top as $idx => $it) {
+        $n = $idx + 1;
+        $wrong = htmlspecialchars($it['prompt_wrong'], ENT_QUOTES, 'UTF-8');
+        $right = htmlspecialchars($it['target_correct'], ENT_QUOTES, 'UTF-8');
+        $lines .= "{$n}. ❌ <i>{$wrong}</i> → ✅ <b>{$right}</b>\n";
+    }
+    if ($lines === "") {
+        $lines = "All queued gaps are mastered! Focus on using natural C1/C2 connectors today.\n";
+    }
+
+    $msg = "🔥 <b>Pre-Class 60s Warm-Up</b>\n\n"
+         . "<b>3 recent upgrades to keep top-of-mind today:</b>\n"
+         . $lines . "\n"
+         . "🎙️ <b>Speaking Warm-Up (+25 XP):</b>\n"
+         . "Send me a 30–45s voice note summarizing your week or using one of the targets above!";
+    return tg_send($chat_id, $msg);
+}
+
 function apply_srs_result(array &$state, ?string $item_id, bool $is_correct): ?array {
     if (!$item_id) return null;
     $intervals = [1, 3, 7, 14];
