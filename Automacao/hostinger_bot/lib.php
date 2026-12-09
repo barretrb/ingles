@@ -157,9 +157,9 @@ function tg_send(int $chat_id, string $text, ?array $reply_markup = null): array
     return tg_request('sendMessage', $payload);
 }
 
-function call_groq(string $system_prompt, string $user_prompt, bool $json_mode = false): ?string {
+function call_groq(string $system_prompt, string $user_prompt, bool $json_mode = false, ?string $model_override = null): ?string {
     $payload = [
-        'model' => GROQ_MODEL,
+        'model' => $model_override ?: GROQ_MODEL,
         'messages' => [
             ['role' => 'system', 'content' => $system_prompt],
             ['role' => 'user', 'content' => $user_prompt],
@@ -232,13 +232,14 @@ function pick_due_item(array $state): ?array {
 
 function generate_pill_and_quiz(?array $item): array {
     $sys = "You are an executive C2 English coach for a Brazilian tech professional. Everything you write MUST be 100% in natural, crisp English (ZERO Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt.\n\n"
-         . "STRICT PEDAGOGICAL QA RULES:\n"
-         . "1. NO WALL OF TEXT: pill_body must be max 2 short lines (under 40 words total): 1 crisp line explaining the meaning/rule + 1 natural example sentence. NEVER use abstract grammar jargon.\n"
-         . "2. NO SPOILERS: pill_title must name the scenario/theme (e.g. 'Rapid Market Growth' or 'Polite Pushback'), NEVER put the target quiz word/answer in pill_title.\n"
-         . "3. NATURAL COLLOCATIONS ONLY: Only use the target word/phrase in a context where native speakers genuinely say it (e.g. 'AI startups spring up', NOT 'microservices spring up on our architecture').\n"
-         . "4. MANDATORY BLANK OR FULL SENTENCES: If the quiz is fill-in-the-blank, `question` MUST contain the full sentence with `___` (e.g. 'Dozens of AI startups have ___ in the last year.'). NEVER say 'Complete the sentence' without including the sentence and `___`! Alternatively, ask 'Which phrasing sounds most natural in a global team meeting?' with 4 complete sentences as options.\n"
-         . "5. REAL ENGLISH DISTRACTORS ONLY: NEVER invent fake/non-existent words (like 'sprung uped', 'goed', 'buyed'). All 4 options MUST be real English words or real grammatical forms (e.g. 'spring up', 'sprang up', 'sprung up', 'springing up', or 4 distinct real idioms/prepositions). Vary correct_index across 0, 1, 2, 3.\n"
-         . "6. CRISP C2 EXPLANATION & OPEN CHALLENGE: `explanation` must be max 25 words, with zero academic jargon (never say 'gerund phrase' or 'perfect construction') and impeccable punctuation (no comma splices). `practice_prompt` MUST NEVER contain `___` — ask the student to write or say 1 natural sentence in a tech/work context.";
+         . "USE ONE OF THESE TWO SPOILER-FREE QUIZ FORMATS:\n"
+         . "• FOR GRAMMAR / GAP ITEMS: `pill_title` is the workplace/life scenario ONLY. `pill_body` (max 25 words) MUST ONLY set the 1-line scene (e.g. 'You are debriefing a tough call with your VP. Pick the phrasing a native speaker would actually use.'). NEVER mention the grammar rule, prepositions, endings (-er/-ing), or target words in `pill_title` or `pill_body`—save the teaching rule for `explanation` AFTER they answer! If the source item has two separate fixes (e.g. 'A / B'), pick ONLY ONE fix to test cleanly (never combine both in one sentence). Then `question` asks: 'Which sentence sounds most natural?' and `options` are 4 COMPLETE, realistic sentences (only 1 is natural C1/C2; 3 have subtle Brazilian-English interference errors).\n"
+         . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 short example. Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 COMPLETE, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar (e.g. wrong preposition, opposite meaning, or physical object where an abstract plan is needed)—NEVER write a second plausible collocation like 'devise a marketing campaign' alongside 'devise a protocol'.\n\n"
+         . "STRICT QA RULES:\n"
+         . "1. ZERO JARGON & ZERO COMMA SPLICES: Never use academic terms ('direct object', 'gerund', 'past-tense', 'auxiliary', 'plural noun', 'collocates'). Keep `explanation` <= 25 words and teach the crisp pattern contrast after the answer.\n"
+         . "2. ONLY 1 VALID OPTION: Check all 4 complete sentences carefully—ONLY ONE option may be both grammatically AND semantically natural.\n"
+         . "3. REAL ENGLISH ONLY: Never invent fake words. Vary `correct_index` across 0, 1, 2, 3.\n"
+         . "4. CLEAN OPEN CHALLENGE: `practice_prompt` MUST NEVER contain `___` or leak the quiz answer—ask for 1 original sentence (text or voice) in a tech/work scenario.";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
@@ -248,12 +249,36 @@ function generate_pill_and_quiz(?array $item): array {
              . "Target C1/C2 form: {$item['target_correct']}\n"
              . "Note: {$item['note']}";
     } else {
-        $usr = "The student has mastered all queued class items! Create a fresh, high-impact C1/C2 tech/business collocation pill (under 45 words) and a 4-option multiple-choice quiz with a `___` sentence.";
+        $usr = "The student has mastered all queued class items! Create a fresh, high-impact C1/C2 tech/business collocation pill (under 35 words) and a 4-complete-sentence accuracy quiz.";
     }
 
     $raw = call_groq($sys, $usr, true);
     if ($raw) {
         $parsed = json_decode($raw, true);
+        if (is_array($parsed) && !empty($parsed['question'])) {
+            // Built-in Red Team QA Gatekeeper pass using fast 20B model
+            $qa_sys = "You are a ruthless Red Team English Professor QA. Audit this quiz JSON and FIX any flaw before returning the final JSON with the exact same keys (pill_title, pill_body, question, options, correct_index, explanation, practice_prompt).\n"
+                    . "Check and FIX if needed:\n"
+                    . "1. SPOILER CHECK: Does pill_title or pill_body hint at the grammar rule, preposition, or winning option? For grammar items, strip ALL grammar hints from pill_body so it ONLY sets a 1-line workplace/life scene.\n"
+                    . "2. UNIQUE WINNER: Are all 4 `options` realistic, natural-length sentences (no cartoonish absurdities) where ONLY ONE is both grammatically and semantically valid? Fix any ambiguous option.\n"
+                    . "3. ZERO JARGON: Remove any grammar jargon ('direct object', 'gerund', 'past-tense', 'auxiliary', 'collocates', 'comparative') and comma splices. Keep pill_body <= 35 words and explanation <= 25 words.\n"
+                    . "4. CLEAN CHALLENGE: Ensure `practice_prompt` has NO `___` and natural English.";
+            $qa_raw = call_groq($qa_sys, json_encode($parsed, JSON_UNESCAPED_UNICODE), true);
+            if ($qa_raw) {
+                $qa_parsed = json_decode($qa_raw, true);
+                if (
+                    is_array($qa_parsed)
+                    && !empty($qa_parsed['pill_title'])
+                    && !empty($qa_parsed['pill_body'])
+                    && !empty($qa_parsed['question'])
+                    && isset($qa_parsed['options']) && is_array($qa_parsed['options']) && count($qa_parsed['options']) === 4
+                    && isset($qa_parsed['correct_index'])
+                ) {
+                    $parsed = $qa_parsed;
+                }
+            }
+        }
+
         $valid_question = !empty($parsed['question'])
             && !(stripos($parsed['question'], 'complete') !== false && strpos($parsed['question'], '___') === false);
         if (
