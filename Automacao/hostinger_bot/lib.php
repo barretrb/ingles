@@ -591,8 +591,8 @@ function render_board_png(array $state): ?string {
         return null;
     }
 
-    $w = 900;
-    $h = 540;
+    $w = 764;
+    $h = 478;
     $im = imagecreatetruecolor($w, $h);
     imageantialias($im, true);
 
@@ -605,6 +605,7 @@ function render_board_png(array $state): ?string {
     $emerald   = imagecolorallocate($im, 16, 185, 129);  // #10B981
     $emeraldDk = imagecolorallocate($im, 6, 78, 59);
     $gold      = imagecolorallocate($im, 245, 158, 11);  // #F59E0B
+    $goldLt    = imagecolorallocate($im, 253, 224, 71);  // #FDE047
     $goldDk    = imagecolorallocate($im, 120, 53, 15);
     $coral     = imagecolorallocate($im, 244, 63, 94);   // #F43F5E
     $coralDk   = imagecolorallocate($im, 136, 19, 55);
@@ -613,8 +614,8 @@ function render_board_png(array $state): ?string {
     imagefilledrectangle($im, 0, 0, $w, $h, $bg);
 
     // Header bar
-    imagefilledrectangle($im, 20, 16, $w - 20, 78, $panel);
-    imagerectangle($im, 20, 16, $w - 20, 78, $border);
+    imagefilledrectangle($im, 16, 14, $w - 16, 72, $panel);
+    imagerectangle($im, 16, 14, $w - 16, 72, $border);
 
     $season = (int)($state['season'] ?? 1);
     $xp = (int)($state['xp'] ?? 0);
@@ -622,18 +623,18 @@ function render_board_png(array $state): ?string {
     $lvl = get_level_info($xp);
     $pos = (int)($state['board_pos'] ?? 0);
 
-    imagestring($im, 5, 36, 28, "ENGLISH MASTERY - 30-DAY BOARD (SEASON {$season})", $cyan);
-    imagestring($im, 3, 36, 52, "Lv.{$lvl['level']} {$lvl['title']}  |  {$xp} XP  |  Streak: {$streak}d  |  Tile: {$pos}/30", $white);
+    imagestring($im, 5, 30, 22, "ENGLISH MASTERY - 30-DAY BOARD (SEASON {$season})", $cyan);
+    imagestring($im, 3, 30, 46, "Lv.{$lvl['level']} {$lvl['title']}  |  {$xp} XP  |  Streak: {$streak}d  |  Tile: {$pos}/30", $white);
 
     // 5 rows x 6 cols snake board
     $cols = 6;
     $rows = 5;
-    $tileW = 122;
-    $tileH = 62;
-    $gapX = 18;
-    $gapY = 14;
-    $startX = 36;
-    $startY = 98;
+    $tileW = 104;
+    $tileH = 56;
+    $gapX = 16;
+    $gapY = 12;
+    $startX = 30;
+    $startY = 86;
 
     $boss_tiles = [7, 14, 21, 28];
     $checkpoints = [5, 10, 15, 20, 25, 30];
@@ -689,7 +690,7 @@ function render_board_png(array $state): ?string {
         }
         if ($is_curr) {
             $fill = $indigo;
-            $stroke = $gold;
+            $stroke = $goldLt;
         }
 
         imagefilledrectangle($im, $x, $y, $x + $tileW, $y + $tileH, $fill);
@@ -711,10 +712,32 @@ function render_board_png(array $state): ?string {
             $tag = 'OK';
         }
 
-        imagestring($im, 4, $x + 10, $y + 8, $label, $white);
+        imagestring($im, 4, $x + 8, $y + 7, $label, $white);
         if ($tag !== '') {
-            $tagColor = $is_curr ? $gold : ($is_done ? $emerald : ($is_boss ? $coral : $muted));
-            imagestring($im, 2, $x + 10, $y + 36, $tag, $tagColor);
+            $tagColor = $is_curr ? $goldLt : ($is_done ? $emerald : ($is_boss ? $coral : $muted));
+            imagestring($im, 2, $x + 8, $y + 34, $tag, $tagColor);
+        }
+
+        // Draw cheering character with raised hand on current tile
+        if ($is_curr) {
+            $cx = $x + 74;
+            $cy = $y + 30;
+            // Head
+            imagefilledellipse($im, $cx, $cy - 13, 12, 12, $goldLt);
+            // Eyes
+            imagesetpixel($im, $cx - 2, $cy - 14, $bg);
+            imagesetpixel($im, $cx + 2, $cy - 14, $bg);
+            // Torso
+            imagefilledrectangle($im, $cx - 4, $cy - 6, $cx + 4, $cy + 7, $cyan);
+            // Arms (left down, right raised up!)
+            imagesetthickness($im, 3);
+            imageline($im, $cx - 4, $cy - 4, $cx - 10, $cy + 4, $goldLt);
+            imageline($im, $cx + 4, $cy - 4, $cx + 12, $cy - 18, $goldLt);
+            imagefilledellipse($im, $cx + 12, $cy - 19, 5, 5, $goldLt);
+            // Legs
+            imageline($im, $cx - 2, $cy + 7, $cx - 6, $cy + 17, $white);
+            imageline($im, $cx + 2, $cy + 7, $cx + 6, $cy + 17, $white);
+            imagesetthickness($im, 1);
         }
     }
 
@@ -726,15 +749,15 @@ function render_board_png(array $state): ?string {
     $vDone = $sameDay && !empty($chest['voice_done']);
     $opened = $sameDay && !empty($chest['opened']);
 
-    imagefilledrectangle($im, 20, 476, $w - 20, 522, $panel);
-    imagerectangle($im, 20, 476, $w - 20, 522, $opened ? $gold : $border);
+    imagefilledrectangle($im, 16, 424, $w - 16, 464, $panel);
+    imagerectangle($im, 16, 424, $w - 16, 464, $opened ? $gold : $border);
 
     $qTxt = $qDone ? '[DONE]' : '[TODO]';
     $vTxt = $vDone ? '[DONE]' : '[TODO]';
     $chestTxt = $opened
         ? 'DAILY CHEST OPENED! (+20 XP & +1 Tile)'
         : "DAILY CHEST: Quiz {$qTxt} + Voice {$vTxt} -> +20 XP Bonus";
-    imagestring($im, 4, 36, 491, $chestTxt, $opened ? $gold : $white);
+    imagestring($im, 4, 30, 436, $chestTxt, $opened ? $goldLt : $white);
 
     $tmp = sys_get_temp_dir() . '/board_' . uniqid('', true) . '.png';
     imagepng($im, $tmp);
