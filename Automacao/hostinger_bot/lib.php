@@ -183,9 +183,16 @@ function call_groq(string $system_prompt, string $user_prompt, bool $json_mode =
     ]);
     $res = curl_exec($ch);
     $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
     curl_close($ch);
 
     if ($res === false || $code !== 200) {
+        ensure_data_dir();
+        @file_put_contents(
+            DATA_DIR . '/groq_error.log',
+            date('c') . " HTTP {$code}: " . ($res ?: $err) . "\n",
+            FILE_APPEND
+        );
         return null;
     }
     $data = json_decode($res, true);
@@ -224,16 +231,16 @@ function pick_due_item(array $state): ?array {
 }
 
 function generate_pill_and_quiz(?array $item): array {
-    $sys = "You are an executive C2 English coach. Everything you write MUST be 100% in natural, crisp English (never use Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt.";
+    $sys = "You are an executive C2 English coach. Everything you write MUST be 100% in natural, crisp English (never use Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt. CRITICAL RULES: (1) Do NOT copy-paste the exact correct quiz answer inside pill_body — teach the rule/nuance with a different example, then test it in a fresh sentence. (2) Make all 4 options plausible B2/C1/C2 English (no obvious beginner errors, no Portuguese). (3) Vary correct_index across 0, 1, 2, 3.";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
-        $usr = "Create a 60-second daily English pill and a 4-option multiple-choice quiz based on this real item from the student's class:\n"
+        $usr = "Create a 60-second daily English pill and a challenging 4-option C1/C2 multiple-choice quiz based on this class item (translate any Portuguese note into English concept only):\n"
              . "Type: {$type}\n"
-             . "Original / Prompt: {$item['prompt_wrong']}\n"
+             . "Original / Cue: {$item['prompt_wrong']}\n"
              . "Target C1/C2 form: {$item['target_correct']}\n"
              . "Note: {$item['note']}\n"
-             . "Make the pill sharp and practical (2-3 sentences), and make the 4 quiz options plausible so the student has to think.";
+             . "Remember: pill_body must NOT give away the exact quiz answer.";
     } else {
         $usr = "The student has mastered all queued class items! Create a fresh, high-impact C1/C2 Business or Everyday Idiom/Collocation daily pill and a 4-option multiple-choice quiz.";
     }

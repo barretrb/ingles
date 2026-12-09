@@ -55,6 +55,7 @@ def parse_markdown_items(md_text: str) -> list:
                     or wrong.startswith("---")
                     or "o que foi dito" in wrong.lower()
                     or "o que eu quis dizer" in wrong.lower()
+                    or "(exemplo)" in wrong.lower()
                 ):
                     continue
                 items.append({
