@@ -223,10 +223,10 @@ if (isset($update['message']['text'])) {
     $lvl = get_level_info((int)$state['xp']);
     $xp_label = $passed ? "+{$total_gain} XP" : "+{$total_gain} XP effort";
     $header_icon = $passed ? '✅' : '❌';
-    $retry_line = $passed ? '' : "\n\nSay or type the corrected sentence above to score 7+/10.";
+    $retry_line = $passed ? '' : "\n\nSay or type the Corrected sentence to score 7+/10.";
     $reply = "{$header_icon} <b>Sentence Review</b> · {$score}/10 ({$xp_label})\n\n"
-           . "<b>Corrected:</b> <i>\"" . htmlspecialchars($eval['corrected'], ENT_QUOTES, 'UTF-8') . "\"</i>\n"
-           . "<b>Why:</b> " . htmlspecialchars($eval['why'], ENT_QUOTES, 'UTF-8')
+           . "<b>Corrected:</b>\n<i>\"" . htmlspecialchars($eval['corrected'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "<b>Why:</b>\n" . htmlspecialchars($eval['why'], ENT_QUOTES, 'UTF-8')
            . $retry_line . "\n\n"
            . "Streak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
     tg_send($chat_id, $reply);
@@ -280,13 +280,13 @@ if (isset($update['message']['voice']) || isset($update['message']['audio'])) {
         $extra_notes .= "\n⚔️ <b>Boss Tile {$board_ev['boss_cleared']} Cleared!</b> (+30 XP & +1 Streak Freeze)";
     }
     if (!$passed) {
-        $extra_notes .= "\n\nRepeat the corrected sentence above in 1 quick voice note (7+/10) to unlock +25 XP and your Daily Chest.";
+        $extra_notes .= "\n\nRepeat the Corrected sentence in a quick voice note (7+/10) to unlock +25 XP.";
     }
 
     $reply = "{$header_icon} <b>Speaking Review</b> · {$score}/10 ({$xp_label})\n\n"
-           . "<b>You said:</b> <i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n"
-           . "<b>Corrected:</b> <i>\"" . htmlspecialchars($eval['corrected'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
-           . "<b>Why:</b> " . htmlspecialchars($eval['why'], ENT_QUOTES, 'UTF-8')
+           . "<b>You said:</b>\n<i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "<b>Corrected:</b>\n<i>\"" . htmlspecialchars($eval['corrected'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "<b>Why:</b>\n" . htmlspecialchars($eval['why'], ENT_QUOTES, 'UTF-8')
            . $extra_notes
            . "\n\nStreak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']}) · Tile {$state['board_pos']}/30";
     tg_send($chat_id, $reply);
