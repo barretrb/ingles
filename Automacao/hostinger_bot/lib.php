@@ -230,17 +230,43 @@ function pick_due_item(array $state): ?array {
     return $pool[0];
 }
 
+function sanitize_coach_text(string $text): string {
+    $text = str_replace(["\u{202F}", "\u{2011}"], [' ', '-'], trim($text));
+    $text = preg_replace('/[\s\\\\]*•\s*/u', "\n• ", $text);
+    $text = preg_replace_callback('/\bOption\s*([0-3])\b/i', function ($m) {
+        $map = ['A', 'B', 'C', 'D'];
+        return 'Option ' . $map[(int)$m[1]];
+    }, $text);
+    $replacements = [
+        '/\bspringed\b/i' => 'sprung',
+        '/\bsprung uped\b/i' => 'sprung up',
+        '/\ba\s+gerund\b/i' => "an '-ing' verb",
+        '/\bgerund\b/i' => "'-ing' verb",
+        '/\bpreposition\b/i' => 'word',
+        '/\btransitive verb\b/i' => 'action',
+        '/\bintransitive verb\b/i' => 'action',
+        '/\bpast participle\b/i' => 'form',
+        '/\bpast tense\b/i' => 'past',
+        '/\bdirect object\b/i' => 'target',
+        '/\bverb phrase\b/i' => 'phrase',
+    ];
+    return preg_replace(array_keys($replacements), array_values($replacements), $text);
+}
+
 function generate_pill_and_quiz(?array $item): array {
     $sys = "You are an executive C2 English coach for a Brazilian tech professional. Everything you write MUST be 100% in natural, crisp English (ZERO Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt.\n\n"
          . "USE ONE OF THESE TWO SPOILER-FREE QUIZ FORMATS:\n"
-         . "• FOR GRAMMAR / GAP ITEMS: `pill_title` is the workplace/life scenario ONLY. `pill_body` (max 25 words) MUST ONLY set the 1-line scene (e.g. 'You are debriefing a tough call with your VP. Pick the phrasing a native speaker would actually use.'). NEVER mention the grammar rule, prepositions, endings (-er/-ing), or target words in `pill_title` or `pill_body`—save the teaching rule for `explanation` AFTER they answer! If the source item has two separate fixes (e.g. 'A / B'), pick ONLY ONE fix to test cleanly (never combine both in one sentence). Then `question` asks: 'Which sentence sounds most natural?' and `options` are 4 COMPLETE, realistic sentences (only 1 is natural C1/C2; 3 have subtle Brazilian-English interference errors).\n"
-         . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 short example. Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 COMPLETE, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar (e.g. wrong preposition, opposite meaning, or physical object where an abstract plan is needed)—NEVER write a second plausible collocation like 'devise a marketing campaign' alongside 'devise a protocol'.\n\n"
+         . "• FOR GRAMMAR / GAP ITEMS: `pill_title` is the workplace/life scenario ONLY. `pill_body` (max 25 words) MUST set the exact same speaker, listener, and time frame as the 4 options (e.g., past reflection if options use past tense; speaking directly to a teammate if options use 'you') while NEVER quoting the target verb/structure (never spoil 'prevented us from', 'didn't send', etc.). Save the teaching rule for `explanation` AFTER they answer! If the source item has two separate fixes (e.g. 'A / B'), pick ONLY ONE fix to test cleanly. Then `question` asks: 'Which sentence sounds most natural?' and `options` are 4 DISTINCT, realistic complete sentences (only 1 is natural C1/C2; 3 have clear, unambiguously wrong errors—never use valid British English like 'prevented us crossing' as a distractor).\n"
+         . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 natural example using that exact target word. Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 DISTINCT, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar—NEVER write a second plausible collocation.\n\n"
          . "STRICT QA RULES:\n"
-         . "1. ZERO JARGON & ZERO COMMA SPLICES: Never use academic terms ('direct object', 'gerund', 'past-tense', 'auxiliary', 'plural noun', 'collocates').\n"
-         . "2. ONLY 1 VALID OPTION: Check all 4 complete sentences carefully—ONLY ONE option may be both grammatically AND semantically natural. NEVER mark a valid past-tense sentence (like 'products sprang up overnight') as wrong when the question doesn't specify tense—distractors must fail on clear meaning, preposition, or grammar agreement.\n"
+         . "1. ZERO JARGON & ZERO COMMA SPLICES: NEVER use grammar terms ('transitive', 'intransitive', 'preposition', 'past form', 'past participle', 'direct object', 'gerund', 'auxiliary', 'verb phrase', '+ object +'). Use plain living English ('say on my website, not in').\n"
+         . "2. ONLY 1 VALID OPTION & 4 DISTINCT OPTIONS: All 4 options MUST be distinct (never duplicate an option). ONLY ONE option may be both grammatically AND semantically natural. NEVER mark a valid past-tense sentence (like 'products sprang up overnight') as wrong when the question doesn't specify tense.\n"
          . "3. REAL ENGLISH ONLY: Never invent fake words. Vary `correct_index` across 0, 1, 2, 3.\n"
-         . "4. CONTRASTIVE EXPLANATION (MAX 45 WORDS): Do NOT start with 'Correct: X' (the header already states the letter). Start directly with 1 short line explaining why the answer works, followed by 3 bullet lines separated by \\n (using `•` at the start of each line, max 7 words each) showing why each of the other 3 letters fails.\n"
-         . "5. CHANNEL-NEUTRAL CHALLENGE: `practice_prompt` MUST NEVER contain `___` and MUST NEVER say 'Write a sentence' (the user can reply by text OR voice). Start with 'Tell me in 1 sentence...', 'Share a sentence...', or 'Describe...' in a tech/work scenario.";
+         . "4. CONTRASTIVE EXPLANATION (MAX 45 WORDS): Do NOT start with 'Correct: X'. Start directly with 1 short line explaining why the answer works, followed by 3 complete-clause bullet lines separated by \\n (using `• A:`, `• B:`, `• C:`, or `• D:`—NEVER `Option 0/1/2/3`, NEVER `\\\\•`, NEVER comma splices or telegraphic fragments).\n"
+         . "5. CHANNEL-NEUTRAL CHALLENGE: `practice_prompt` MUST NEVER contain `___` and MUST NEVER say 'Write a sentence'. Start with 'Tell me in 1 sentence...', 'Share a sentence...', or 'Describe...' in natural tech English.\n\n"
+         . "GOLD EXAMPLES:\n"
+         . "Grammar example: {\"pill_title\":\"Post-Launch Review\",\"pill_body\":\"Looking back on last quarter's launch, you tell your VP you wish you had chosen differently.\",\"question\":\"Which sentence sounds most natural?\",\"options\":[\"I did regret about my choice.\",\"I regret about my choice.\",\"I regretted my choice.\",\"I was regretting for my choice.\"],\"correct_index\":2,\"explanation\":\"Say 'regret' directly with no extra words.\\n• A: adds unnecessary 'did' and 'about'.\\n• B: uses present tense and adds 'about'.\\n• D: wrongly adds 'for' after 'regretting'.\",\"practice_prompt\":\"Tell me in 1 sentence about a past tech decision you wish you had handled differently.\"}\n"
+         . "Vocab example: {\"pill_title\":\"Rapid Tech Adoption\",\"pill_body\":\"'Spring up' means to appear suddenly on its own. Example: New AI startups spring up every month.\",\"question\":\"Which sentence uses 'spring up' naturally and accurately?\",\"options\":[\"New fintech apps are springing up across Brazil.\",\"We will spring up the new server by Friday.\",\"The team sprang up the sprint goal yesterday.\",\"Please spring up a backup before deploying.\"],\"correct_index\":0,\"explanation\":\"Things spring up on their own, without someone triggering them.\\n• B: you 'spin up' or 'launch' a server, not 'spring up'.\\n• C: you 'set' a sprint goal, not 'sprang up'.\\n• D: you 'run' or 'create' a backup, not 'spring up'.\",\"practice_prompt\":\"Share a sentence describing a new trend emerging fast in your industry.\"}";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
@@ -260,11 +286,12 @@ function generate_pill_and_quiz(?array $item): array {
             // Built-in Red Team QA Gatekeeper pass using fast 20B model
             $qa_sys = "You are a ruthless Red Team English Professor QA. Audit this quiz JSON and FIX any flaw before returning the final JSON with the exact same keys (pill_title, pill_body, question, options, correct_index, explanation, practice_prompt).\n"
                     . "Check and FIX if needed:\n"
-                    . "1. PIN-TO-QUIZ CONNECTION & SPOILER CHECK: For VOCABULARY items, `pill_body` MUST explicitly teach and use the exact target word/phrase (NEVER swap it for a synonym like 'popping up' when quizzing 'spring up'). For GRAMMAR items, `pill_body` MUST set the exact same scenario as the 4 options while stripping ALL grammar hints/rules.\n"
-                    . "2. UNIQUE WINNER: Are all 4 `options` realistic sentences where ONLY ONE is valid? NEVER reject a valid past-tense sentence (e.g. 'sprang up overnight') when no tense is specified—fix any valid distractor so it clearly fails on meaning, collocation, or agreement.\n"
-                    . "3. ZERO JARGON & FORMAT: Remove any grammar jargon and comma splices. Keep pill_body <= 35 words. In `explanation` (max 45 words), do NOT repeat 'Correct: X'; start with 1 short line for the answer + 3 `•` lines separated by \\n for the 3 wrong letters.\n"
-                    . "4. NEUTRAL CHALLENGE: Ensure `practice_prompt` has NO `___` and says 'Share 1 sentence...' or 'Tell me...' (never 'Write a sentence').";
-            $qa_raw = call_groq($qa_sys, json_encode($parsed, JSON_UNESCAPED_UNICODE), true);
+                    . "1. PIN-TO-QUIZ CONNECTION & SPOILER CHECK: For VOCABULARY items, `pill_body` MUST explicitly teach and use the exact target word/phrase (never a synonym). For GRAMMAR items, `pill_body` MUST match the exact speaker, listener, and tense of the 4 options while NEVER containing the target verb/structure ('prevent', 'made', 'let', 'regret', 'remind').\n"
+                    . "2. UNIQUE WINNER & NO DUPLICATES: Verify all 4 `options` are 100% distinct and ONLY ONE is valid (fix valid distractors like 'sprang up overnight' or British 'prevented us crossing' to clearly wrong forms).\n"
+                    . "3. JARGON BANLIST & CLEAN BULLETS: If ANY word from [transitive, intransitive, preposition, past form, past participle, direct object, gerund, auxiliary, verb phrase, '+ object +'] appears in `pill_body` or `explanation`, rewrite it into plain living English (e.g., \"say 'prevent someone from doing'\"). Remove comma splices. In `explanation` (max 45 words), do NOT repeat 'Correct: X'; use A/B/C/D, complete natural clauses, and \\n before each `•`.\n"
+                    . "4. NEUTRAL CHALLENGE: Ensure `practice_prompt` has NO `___`, natural English, and uses 'Share 1 sentence...' or 'Tell me...' (never 'Write a sentence').";
+            $qa_input = "Item Type: " . ($item ? $item['type'] : 'vocab') . "\n" . json_encode($parsed, JSON_UNESCAPED_UNICODE);
+            $qa_raw = call_groq($qa_sys, $qa_input, true);
             if ($qa_raw) {
                 $qa_parsed = json_decode($qa_raw, true);
                 if (
@@ -288,9 +315,16 @@ function generate_pill_and_quiz(?array $item): array {
             && !empty($parsed['pill_body'])
             && $valid_question
             && isset($parsed['options']) && is_array($parsed['options']) && count($parsed['options']) === 4
+            && count(array_unique(array_map('strtolower', array_map('trim', $parsed['options'])))) === 4
             && isset($parsed['correct_index'])
         ) {
             $parsed['correct_index'] = max(0, min(3, (int)$parsed['correct_index']));
+            if (!empty($parsed['explanation'])) {
+                $parsed['explanation'] = sanitize_coach_text((string)$parsed['explanation']);
+            }
+            if (!empty($parsed['practice_prompt'])) {
+                $parsed['practice_prompt'] = sanitize_coach_text((string)$parsed['practice_prompt']);
+            }
             return $parsed;
         }
     }
@@ -469,12 +503,11 @@ function transcribe_telegram_voice(string $file_id): ?string {
 }
 
 function evaluate_voice_note(string $transcript, ?string $context): array {
-    $sys = "You are a strict C2 English speaking coach for a Brazilian tech professional. Reply 100% in plain, natural English (ZERO Portuguese, ZERO grammar jargon like 'intransitive', 'past participle', 'transitivity', 'auxiliary'). Ignore minor transcription punctuation.\n"
-         . "Score strictly (1-10): 9-10 = natural C1/C2; 7-8 = clear & mostly accurate; 1-6 = broken verb tense, wrong preposition, or target expression misused.\n"
-         . "Return ONLY valid JSON with keys:\n"
-         . "- score (integer 1-10)\n"
-         . "- corrected (the natural C2 spoken version of what the student meant)\n"
-         . "- why (1-2 crisp plain-English sentences explaining what to fix; if they misused the target word from context—e.g. using 'spring up' with an object—explain plainly that 'you can't spring up an app, use launched' AND give 1 short natural example with the target word).";
+    $sys = "You are a strict C2 English speaking coach for a Brazilian tech professional. Reply 100% in plain, natural English (ZERO Portuguese, ZERO banned grammar words: 'transitive', 'intransitive', 'preposition', 'past form', 'past participle', 'direct object', 'gerund', 'auxiliary', 'verb phrase', 'verb'). Ignore minor transcription punctuation.\n"
+         . "PASS CALIBRATION: If the student's sentence is already natural, idiomatic English (e.g., 'New AI coding tools have sprung up across our engineering team this year.'), score 9-10, keep 'corrected' identical to their sentence, and praise it in 1 crisp line—do NOT nitpick valid choices like 'across' vs 'throughout', and do NOT add an extra example when they already used the target word right.\n"
+         . "FAIL CALIBRATION: If the student misused the target word or grammar (e.g., 'I have just spring up my app in my website.'), score 1-6, set 'corrected' to what a native speaker would actually say ('I just launched my app on my website.'), NEVER suggest a broken form like 'you need sprang up', and explain in 2 plain-English sentences: (1) why the replacement fits + any 'on/in' fix, and (2) 1 short natural example using the target word (e.g. \"Example: 'New AI tools are springing up everywhere.'\").\n"
+         . "EXAMPLE FAIL: Input \"I have just spring up my app in my website.\" -> {\"score\":4,\"corrected\":\"I just launched my app on my website.\",\"why\":\"Things 'spring up' on their own—you can't 'spring up' an app you released. Say 'launched' instead, and use 'on' (not 'in') for websites. Example: 'New AI tools are springing up everywhere.'\"}\n"
+         . "Return ONLY valid JSON with keys: score (integer 1-10), corrected (string), why (string).";
     $ctx = $context ?: 'Spontaneous C1/C2 speaking practice';
     $usr = "Context / Target: {$ctx}\nSpoken transcript: \"{$transcript}\"";
 
@@ -482,6 +515,7 @@ function evaluate_voice_note(string $transcript, ?string $context): array {
     if ($raw) {
         $parsed = json_decode($raw, true);
         if (is_array($parsed) && isset($parsed['score'], $parsed['corrected'], $parsed['why'])) {
+            $parsed['why'] = sanitize_coach_text((string)$parsed['why']);
             return $parsed;
         }
     }

@@ -127,8 +127,8 @@ ENGLISH_FILE_CURRENT_UNIT_ITEMS = [
     },
     {
         "type": "gap",
-        "prompt_wrong": "The firewall prevented us to cross / I don't mind you to watch",
-        "target_correct": "The firewall prevented us from crossing / I don't mind you watching",
+        "prompt_wrong": "The firewall prevented us to access the server / I don't mind you to watch",
+        "target_correct": "The firewall prevented us from accessing the server / I don't mind you watching",
         "note": "English File Advanced Unit 6A (p.152): prevent + object + from + -ing; mind/keep/risk + object + -ing",
         "source_date": "EF-6A",
     },

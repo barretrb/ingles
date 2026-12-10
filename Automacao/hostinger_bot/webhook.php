@@ -99,7 +99,12 @@ if (isset($update['callback_query'])) {
         }
 
         $clean_exp = preg_replace('/^Correct:\s*[A-D]\s*[–—:-]?\s*/i', '', trim((string)$pending['explanation']));
-        $clean_exp = preg_replace('/\s*•\s*/u', "\n• ", $clean_exp);
+        $clean_exp = str_replace(["\u{202F}", "\u{2011}"], [' ', '-'], $clean_exp);
+        $clean_exp = preg_replace_callback('/\bOption\s*([0-3])\b/i', function ($m) {
+            $map = ['A', 'B', 'C', 'D'];
+            return 'Option ' . $map[(int)$m[1]];
+        }, $clean_exp);
+        $clean_exp = preg_replace('/[\s\\\\]*•\s*/u', "\n• ", $clean_exp);
 
         $reply = "{$status_line}\n\n"
                . $clean_exp
