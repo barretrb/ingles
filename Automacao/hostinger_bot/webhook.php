@@ -222,10 +222,11 @@ if (isset($update['message']['text'])) {
 
     $lvl = get_level_info((int)$state['xp']);
     $xp_label = $passed ? "+{$total_gain} XP" : "+{$total_gain} XP effort";
-    $retry_line = $passed ? '' : "\n\nTry replying with the upgrade above to score 7+!";
-    $reply = "✍️ <b>Sentence Review</b> · {$score}/10 ({$xp_label})\n\n"
-           . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n\n"
-           . "<b>Upgrade:</b> <i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>"
+    $header_icon = $passed ? '✅' : '❌';
+    $retry_line = $passed ? '' : "\n\nSay or type the corrected sentence above to score 7+/10.";
+    $reply = "{$header_icon} <b>Sentence Review</b> · {$score}/10 ({$xp_label})\n\n"
+           . "<b>Corrected:</b> <i>\"" . htmlspecialchars($eval['corrected'], ENT_QUOTES, 'UTF-8') . "\"</i>\n"
+           . "<b>Why:</b> " . htmlspecialchars($eval['why'], ENT_QUOTES, 'UTF-8')
            . $retry_line . "\n\n"
            . "Streak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']})";
     tg_send($chat_id, $reply);
@@ -268,8 +269,8 @@ if (isset($update['message']['voice']) || isset($update['message']['audio'])) {
     save_state($state);
 
     $lvl = get_level_info((int)$state['xp']);
-    $key_upgrade = htmlspecialchars($eval['key_upgrade'] ?? 'Great phrasing!', ENT_QUOTES, 'UTF-8');
     $xp_label = $passed ? "+{$total_gain} XP" : "+{$total_gain} XP effort";
+    $header_icon = $passed ? '✅' : '❌';
 
     $extra_notes = '';
     if ($board_ev['chest_opened']) {
@@ -279,14 +280,13 @@ if (isset($update['message']['voice']) || isset($update['message']['audio'])) {
         $extra_notes .= "\n⚔️ <b>Boss Tile {$board_ev['boss_cleared']} Cleared!</b> (+30 XP & +1 Streak Freeze)";
     }
     if (!$passed) {
-        $extra_notes .= "\n\nRepeat the upgrade above in 1 quick voice note (7+/10) to unlock +25 XP and your Daily Chest!";
+        $extra_notes .= "\n\nRepeat the corrected sentence above in 1 quick voice note (7+/10) to unlock +25 XP and your Daily Chest.";
     }
 
-    $reply = "🎙️ <b>Speaking Review</b> · {$score}/10 ({$xp_label})\n\n"
-           . "<b>Heard:</b> <i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n"
-           . htmlspecialchars($eval['feedback'], ENT_QUOTES, 'UTF-8') . "\n"
-           . "<b>Fix:</b> {$key_upgrade}\n"
-           . "<b>Upgrade:</b> <i>\"" . htmlspecialchars($eval['polished'], ENT_QUOTES, 'UTF-8') . "\"</i>"
+    $reply = "{$header_icon} <b>Speaking Review</b> · {$score}/10 ({$xp_label})\n\n"
+           . "<b>You said:</b> <i>\"" . htmlspecialchars($transcript, ENT_QUOTES, 'UTF-8') . "\"</i>\n"
+           . "<b>Corrected:</b> <i>\"" . htmlspecialchars($eval['corrected'], ENT_QUOTES, 'UTF-8') . "\"</i>\n\n"
+           . "<b>Why:</b> " . htmlspecialchars($eval['why'], ENT_QUOTES, 'UTF-8')
            . $extra_notes
            . "\n\nStreak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']}) · Tile {$state['board_pos']}/30";
     tg_send($chat_id, $reply);

@@ -390,21 +390,26 @@ function send_daily_pill(array &$state, int $chat_id): array {
 }
 
 function evaluate_practice_sentence(string $sentence, ?string $context): array {
-    $sys = "You are a concise, encouraging C2 English coach. Reply 100% in English. Evaluate the student's sentence for grammar, naturalness, and C1/C2 register. Return ONLY valid JSON with keys: score (integer 1-10), feedback (max 2 short sentences), polished (a natural C2 version of their sentence).";
+    $sys = "You are a ruthless yet encouraging C2 English coach for a Brazilian tech professional. Reply 100% in plain, natural English (ZERO Portuguese, ZERO grammar jargon like 'intransitive', 'past participle', 'direct object', 'preposition').\n"
+         . "Score strictly (1-10): 9-10 = natural C1/C2; 7-8 = clear & mostly accurate (minor polish); 1-6 = grammar/collocation errors or target word misused.\n"
+         . "Return ONLY valid JSON with keys:\n"
+         . "- score (integer 1-10)\n"
+         . "- corrected (the exact natural C2 version of what the student meant)\n"
+         . "- why (1-2 crisp plain-English sentences explaining what was wrong and, if they misused the target word from context, 1 short example showing how to use that target word naturally).";
     $ctx = $context ?: 'General C1/C2 English practice';
-    $usr = "Context: {$ctx}\nStudent's sentence: \"{$sentence}\"";
+    $usr = "Context / Target: {$ctx}\nStudent's sentence: \"{$sentence}\"";
 
     $raw = call_groq($sys, $usr, true);
     if ($raw) {
         $parsed = json_decode($raw, true);
-        if (is_array($parsed) && isset($parsed['score'], $parsed['feedback'], $parsed['polished'])) {
+        if (is_array($parsed) && isset($parsed['score'], $parsed['corrected'], $parsed['why'])) {
             return $parsed;
         }
     }
     return [
         'score' => 8,
-        'feedback' => 'Nice effort! Keep practicing active sentence production.',
-        'polished' => $sentence
+        'corrected' => $sentence,
+        'why' => 'Solid effort! Keep practicing natural phrasing.'
     ];
 }
 
@@ -464,22 +469,26 @@ function transcribe_telegram_voice(string $file_id): ?string {
 }
 
 function evaluate_voice_note(string $transcript, ?string $context): array {
-    $sys = "You are an executive C2 English speaking coach. Reply 100% in English. Evaluate the student's spoken transcript for grammar, natural collocations, and C1/C2 fluency. Ignore minor punctuation artifacts from transcription. Return ONLY valid JSON with keys: score (integer 1-10), feedback (max 2 crisp sentences), key_upgrade (1 short 'instead of X -> say Y' tip, or 'Great phrasing!' if none), polished (a natural C2 spoken version of what they said).";
+    $sys = "You are a strict C2 English speaking coach for a Brazilian tech professional. Reply 100% in plain, natural English (ZERO Portuguese, ZERO grammar jargon like 'intransitive', 'past participle', 'transitivity', 'auxiliary'). Ignore minor transcription punctuation.\n"
+         . "Score strictly (1-10): 9-10 = natural C1/C2; 7-8 = clear & mostly accurate; 1-6 = broken verb tense, wrong preposition, or target expression misused.\n"
+         . "Return ONLY valid JSON with keys:\n"
+         . "- score (integer 1-10)\n"
+         . "- corrected (the natural C2 spoken version of what the student meant)\n"
+         . "- why (1-2 crisp plain-English sentences explaining what to fix; if they misused the target word from context—e.g. using 'spring up' with an object—explain plainly that 'you can't spring up an app, use launched' AND give 1 short natural example with the target word).";
     $ctx = $context ?: 'Spontaneous C1/C2 speaking practice';
-    $usr = "Context: {$ctx}\nSpoken transcript: \"{$transcript}\"";
+    $usr = "Context / Target: {$ctx}\nSpoken transcript: \"{$transcript}\"";
 
     $raw = call_groq($sys, $usr, true);
     if ($raw) {
         $parsed = json_decode($raw, true);
-        if (is_array($parsed) && isset($parsed['score'], $parsed['feedback'], $parsed['polished'])) {
+        if (is_array($parsed) && isset($parsed['score'], $parsed['corrected'], $parsed['why'])) {
             return $parsed;
         }
     }
     return [
         'score' => 8,
-        'feedback' => 'Solid speaking practice! Keep pushing for spontaneous output.',
-        'key_upgrade' => 'Keep focusing on natural collocations.',
-        'polished' => $transcript
+        'corrected' => $transcript,
+        'why' => 'Solid speaking practice! Keep pushing for spontaneous output.'
     ];
 }
 
