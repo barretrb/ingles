@@ -237,10 +237,10 @@ function generate_pill_and_quiz(?array $item): array {
          . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 short example. Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 COMPLETE, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar (e.g. wrong preposition, opposite meaning, or physical object where an abstract plan is needed)—NEVER write a second plausible collocation like 'devise a marketing campaign' alongside 'devise a protocol'.\n\n"
          . "STRICT QA RULES:\n"
          . "1. ZERO JARGON & ZERO COMMA SPLICES: Never use academic terms ('direct object', 'gerund', 'past-tense', 'auxiliary', 'plural noun', 'collocates').\n"
-         . "2. ONLY 1 VALID OPTION: Check all 4 complete sentences carefully—ONLY ONE option may be both grammatically AND semantically natural.\n"
+         . "2. ONLY 1 VALID OPTION: Check all 4 complete sentences carefully—ONLY ONE option may be both grammatically AND semantically natural. NEVER mark a valid past-tense sentence (like 'products sprang up overnight') as wrong when the question doesn't specify tense—distractors must fail on clear meaning, preposition, or grammar agreement.\n"
          . "3. REAL ENGLISH ONLY: Never invent fake words. Vary `correct_index` across 0, 1, 2, 3.\n"
-         . "4. CONTRASTIVE EXPLANATION (MAX 45 WORDS): In `explanation`, give 1 short line explaining why the right option works, followed by 3 ultra-short bullet lines (using `•` and newlines, max 7 words each) showing why each of the other 3 letters (A/B/C/D) is wrong.\n"
-         . "5. CLEAN OPEN CHALLENGE: `practice_prompt` MUST NEVER contain `___` or leak the quiz answer—ask for 1 original sentence (text or voice) in a tech/work scenario.";
+         . "4. CONTRASTIVE EXPLANATION (MAX 45 WORDS): Do NOT start with 'Correct: X' (the header already states the letter). Start directly with 1 short line explaining why the answer works, followed by 3 bullet lines separated by \\n (using `•` at the start of each line, max 7 words each) showing why each of the other 3 letters fails.\n"
+         . "5. CHANNEL-NEUTRAL CHALLENGE: `practice_prompt` MUST NEVER contain `___` and MUST NEVER say 'Write a sentence' (the user can reply by text OR voice). Start with 'Tell me in 1 sentence...', 'Share a sentence...', or 'Describe...' in a tech/work scenario.";
 
     if ($item !== null) {
         $type = $item['type'] === 'vocab' ? 'Advanced C1/C2 Vocabulary' : 'Grammar / Natural Phrasing Upgrade';
@@ -261,9 +261,9 @@ function generate_pill_and_quiz(?array $item): array {
             $qa_sys = "You are a ruthless Red Team English Professor QA. Audit this quiz JSON and FIX any flaw before returning the final JSON with the exact same keys (pill_title, pill_body, question, options, correct_index, explanation, practice_prompt).\n"
                     . "Check and FIX if needed:\n"
                     . "1. PIN-TO-QUIZ CONNECTION & SPOILER CHECK: For VOCABULARY items, `pill_body` MUST explicitly teach and use the exact target word/phrase (NEVER swap it for a synonym like 'popping up' when quizzing 'spring up'). For GRAMMAR items, `pill_body` MUST set the exact same scenario as the 4 options while stripping ALL grammar hints/rules.\n"
-                    . "2. UNIQUE WINNER: Are all 4 `options` realistic, natural-length sentences (no cartoonish absurdities) where ONLY ONE is both grammatically and semantically valid? Fix any ambiguous option.\n"
-                    . "3. ZERO JARGON: Remove any grammar jargon ('direct object', 'gerund', 'past-tense', 'auxiliary', 'collocates', 'comparative') and comma splices. Keep pill_body <= 35 words. Ensure `explanation` (max 45 words) has 1 line for the right answer + 3 short `•` bullet lines explaining why each of the other 3 options fails.\n"
-                    . "4. CLEAN CHALLENGE: Ensure `practice_prompt` has NO `___` and natural English.";
+                    . "2. UNIQUE WINNER: Are all 4 `options` realistic sentences where ONLY ONE is valid? NEVER reject a valid past-tense sentence (e.g. 'sprang up overnight') when no tense is specified—fix any valid distractor so it clearly fails on meaning, collocation, or agreement.\n"
+                    . "3. ZERO JARGON & FORMAT: Remove any grammar jargon and comma splices. Keep pill_body <= 35 words. In `explanation` (max 45 words), do NOT repeat 'Correct: X'; start with 1 short line for the answer + 3 `•` lines separated by \\n for the 3 wrong letters.\n"
+                    . "4. NEUTRAL CHALLENGE: Ensure `practice_prompt` has NO `___` and says 'Share 1 sentence...' or 'Tell me...' (never 'Write a sentence').";
             $qa_raw = call_groq($qa_sys, json_encode($parsed, JSON_UNESCAPED_UNICODE), true);
             if ($qa_raw) {
                 $qa_parsed = json_decode($qa_raw, true);

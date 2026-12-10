@@ -98,8 +98,11 @@ if (isset($update['callback_query'])) {
             }
         }
 
+        $clean_exp = preg_replace('/^Correct:\s*[A-D]\s*[–—:-]?\s*/i', '', trim((string)$pending['explanation']));
+        $clean_exp = preg_replace('/\s*•\s*/u', "\n• ", $clean_exp);
+
         $reply = "{$status_line}\n\n"
-               . $pending['explanation']
+               . $clean_exp
                . "\n"
                . $mastery_note
                . "\nStreak: <b>{$state['streak']}d</b> · <b>{$state['xp']} XP</b> (Lv.{$lvl['level']} {$lvl['title']})";
@@ -108,7 +111,8 @@ if (isset($update['callback_query'])) {
 
         $challenge_text = !empty($pending['practice_prompt'])
             ? htmlspecialchars($pending['practice_prompt'], ENT_QUOTES, 'UTF-8')
-            : "Tell me in 1 sentence about a real situation from your work using this.";
+            : "Share 1 sentence about a real situation from your work using this.";
+        $challenge_text = preg_replace('/^Write a sentence\b/i', 'Share a sentence', $challenge_text);
 
         $bubble2 = "🎙️ <b>Your turn</b> · +15 text | +25 voice XP\n\n"
                  . $challenge_text;
