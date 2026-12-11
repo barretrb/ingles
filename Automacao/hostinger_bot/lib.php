@@ -253,11 +253,34 @@ function sanitize_coach_text(string $text): string {
     return preg_replace(array_keys($replacements), array_values($replacements), $text);
 }
 
+function has_pill_option_overlap(string $pill_body, string $option): bool {
+    $norm_pill = strtolower(trim(preg_replace('/[^a-z0-9\s]+/i', ' ', $pill_body)));
+    $norm_opt  = strtolower(trim(preg_replace('/[^a-z0-9\s]+/i', ' ', $option)));
+    if ($norm_pill === '' || $norm_opt === '') {
+        return false;
+    }
+    if (strpos($norm_pill, $norm_opt) !== false) {
+        return true;
+    }
+    $opt_words = array_values(array_filter(preg_split('/\s+/', $norm_opt), fn($w) => strlen($w) >= 3));
+    if (empty($opt_words)) {
+        return false;
+    }
+    $pill_set = array_flip(preg_split('/\s+/', $norm_pill));
+    $matches = 0;
+    foreach ($opt_words as $w) {
+        if (isset($pill_set[$w])) {
+            $matches++;
+        }
+    }
+    return ($matches / count($opt_words)) >= 0.6;
+}
+
 function generate_pill_and_quiz(?array $item): array {
     $sys = "You are an executive C2 English coach for a Brazilian tech professional. Everything you write MUST be 100% in natural, crisp English (ZERO Portuguese). Return ONLY valid JSON with keys: pill_title, pill_body, question, options (array of exactly 4 concise strings), correct_index (0-3), explanation, practice_prompt.\n\n"
          . "USE ONE OF THESE TWO SPOILER-FREE QUIZ FORMATS:\n"
          . "• FOR GRAMMAR / GAP ITEMS: `pill_title` is the workplace/life scenario ONLY. `pill_body` (max 25 words) MUST set the exact same speaker, listener, and time frame as the 4 options while NEVER quoting the target verb/structure (never spoil 'at a gym', 'meaningful', 'prevented us from', 'didn't send', etc.). Save the teaching rule for `explanation` AFTER they answer! If the source item has two separate fixes (e.g. 'A / B'), pick ONLY ONE fix to test cleanly. Then `question` MUST anchor the exact intended meaning in 1 short line (e.g. 'You want to say the gift had deep personal value. Which sentence fits?' or 'You want to say you work out at a fitness center. Which sentence fits?') so distractors like 'sensible'/'sensitive' or 'academy' are unambiguously wrong. `options` are 4 DISTINCT, realistic complete sentences (only 1 is valid; 3 have clear grammatical/meaning errors—never invent spelling traps like 'meaningfull' and never use a valid 2nd phrasing like 'arranged a taxi to be there' or 'recommend the client visit').\n"
-         . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 natural example using that exact target word. Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 DISTINCT, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar—NEVER write a second plausible collocation.\n\n"
+         . "• FOR VOCABULARY ITEMS: `pill_title` names the broad theme ONLY (never the target word or a synonym of the winning sentence). `pill_body` (max 35 words) teaches the word's exact meaning and 1 natural example using that exact target word. CRITICAL: the winning option in `options` MUST use a completely different subject/context than `pill_body`'s example (NEVER copy or paraphrase `pill_body`'s example into `options`). Then `question` asks: 'Which sentence uses \"[word]\" naturally and accurately?' and `options` are 4 DISTINCT, realistic sentences where ONLY ONE uses the word with the right meaning and collocation. For the 3 wrong sentences, make the word clearly clash in meaning or grammar—NEVER write a second plausible collocation.\n\n"
          . "STRICT QA RULES:\n"
          . "1. ZERO JARGON & ZERO COMMA SPLICES: NEVER use grammar terms ('transitive', 'intransitive', 'preposition', 'past form', 'past participle', 'direct object', 'gerund', 'auxiliary', 'verb phrase', '+ object +'). Use plain living English ('say on my website, not in').\n"
          . "2. ONLY 1 VALID OPTION & 4 DISTINCT OPTIONS: All 4 options MUST be distinct (never duplicate an option). ONLY ONE option may be both grammatically AND semantically natural. NEVER mark a valid past-tense sentence (like 'products sprang up overnight') as wrong when the question doesn't specify tense.\n"
@@ -286,7 +309,7 @@ function generate_pill_and_quiz(?array $item): array {
             // Built-in Red Team QA Gatekeeper pass using fast 20B model
             $qa_sys = "You are a ruthless Red Team English Professor QA. Audit this quiz JSON and FIX any flaw before returning the final JSON with the exact same keys (pill_title, pill_body, question, options, correct_index, explanation, practice_prompt).\n"
                     . "Check and FIX if needed:\n"
-                    . "1. PIN-TO-QUIZ CONNECTION & SPOILER CHECK: For VOCABULARY items, `pill_body` MUST explicitly teach and use the exact target word/phrase (never a synonym). For GRAMMAR items, `pill_body` MUST match the exact speaker, listener, and tense of the 4 options while NEVER containing the target verb/structure ('prevent', 'made', 'let', 'regret', 'remind').\n"
+                    . "1. PIN-TO-QUIZ CONNECTION & SPOILER CHECK: For VOCABULARY items, `pill_body` MUST explicitly teach and use the exact target word/phrase (never a synonym), AND its example MUST NOT copy or overlap with the winning option (use a completely different subject/context). For GRAMMAR items, `pill_body` MUST match the exact speaker, listener, and tense of the 4 options while NEVER containing the target verb/structure ('prevent', 'made', 'let', 'regret', 'remind').\n"
                     . "2. UNIQUE WINNER & NO DUPLICATES: Verify all 4 `options` are 100% distinct and ONLY ONE is valid. Anchor `question` to the exact intended meaning (e.g. 'You want to say...') so distractors like 'sensible'/'academy' fail clearly. Reject/fix any invented spelling traps ('meaningfull') or accidentally valid 2nd options (like 'arranged a taxi to be there', 'recommend the client visit', 'sprang up overnight', or British 'prevented us crossing').\n"
                     . "3. JARGON BANLIST & CLEAN BULLETS: If ANY word from [transitive, intransitive, preposition, past form, past participle, direct object, gerund, auxiliary, verb phrase, '+ object +'] appears in `pill_body` or `explanation`, rewrite it into plain living English (e.g., \"say 'prevent someone from doing'\"). Remove comma splices. In `explanation` (max 45 words), do NOT repeat 'Correct: X'; use A/B/C/D, complete natural clauses, and \\n before each `•`.\n"
                     . "4. NEUTRAL CHALLENGE: Ensure `practice_prompt` has NO `___`, natural English, and uses 'Share 1 sentence...' or 'Tell me...' (never 'Write a sentence').";
@@ -319,6 +342,30 @@ function generate_pill_and_quiz(?array $item): array {
             && isset($parsed['correct_index'])
         ) {
             $parsed['correct_index'] = max(0, min(3, (int)$parsed['correct_index']));
+            $cidx = $parsed['correct_index'];
+            if (has_pill_option_overlap((string)$parsed['pill_body'], (string)$parsed['options'][$cidx])) {
+                $fix_prompt = "BLOCKER: options[{$cidx}] copies or overlaps with pill_body's Example! Rewrite pill_body's Example using a completely different subject/context (or remove Example) so pill_body shares <40% words with options[{$cidx}]. Return the full JSON.\n"
+                            . json_encode($parsed, JSON_UNESCAPED_UNICODE);
+                $fix_raw = call_groq($qa_sys, $fix_prompt, true);
+                if ($fix_raw) {
+                    $fix_parsed = json_decode($fix_raw, true);
+                    if (
+                        is_array($fix_parsed)
+                        && !empty($fix_parsed['pill_body'])
+                        && isset($fix_parsed['options']) && is_array($fix_parsed['options']) && count($fix_parsed['options']) === 4
+                    ) {
+                        $parsed = $fix_parsed;
+                        $cidx = max(0, min(3, (int)($parsed['correct_index'] ?? $cidx)));
+                        $parsed['correct_index'] = $cidx;
+                    }
+                }
+                if (has_pill_option_overlap((string)$parsed['pill_body'], (string)$parsed['options'][$cidx])) {
+                    $stripped = preg_replace('/\s*Example:\s*.*$/is', '', (string)$parsed['pill_body']);
+                    if (trim($stripped) !== '') {
+                        $parsed['pill_body'] = trim($stripped);
+                    }
+                }
+            }
             if (!empty($parsed['explanation'])) {
                 $parsed['explanation'] = sanitize_coach_text((string)$parsed['explanation']);
             }
