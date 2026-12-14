@@ -7,10 +7,17 @@ e envia para o backend do bot no Telegram (https://english.reagiu.com.br/sync.ph
 import os
 import re
 import json
+import time
 import requests
 
-DEFAULT_TRACKER = r"I:\Meu Drive\Estudos\Inglês\Advanced\Tracker_Aulas.md"
-DEFAULT_CONFIG = r"I:\Meu Drive\Estudos\Inglês\Advanced\Automacao\config_ia.json"
+from drive_paths import resolver_base_dir
+
+_BASE_DIR = resolver_base_dir()
+DEFAULT_TRACKER = os.path.join(_BASE_DIR, "Tracker_Aulas.md")
+DEFAULT_CONFIG = os.path.join(_BASE_DIR, "Automacao", "config_ia.json")
+BOOK_MD_DIR = os.path.join(_BASE_DIR, "English_File_Student_Book_MD")
+if not os.path.isdir(BOOK_MD_DIR):
+    BOOK_MD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "English_File_Student_Book_MD")
 
 
 def parse_markdown_items(md_text: str) -> list:
@@ -142,18 +149,101 @@ ENGLISH_FILE_CURRENT_UNIT_ITEMS = [
 ]
 
 
-def sync_markdown_to_bot(md_text: str, cfg: dict, include_book_unit: bool = False) -> bool:
+DEFAULT_BOOK_FILES = [
+    "Student Book - 02 - 5B Not for profit (Pages 50-53).md",
+    "Student Book - Vocabulary Bank - Money (Page 168).md",
+    "Student Book - 01 - 6A Help, I need somebody (Pages 56-59).md",
+    "Student Book - Grammar Bank - Unit 6A (Page 152).md",
+    "Student Book - 02 - 6B Can't give it up (Pages 60-63).md",
+    "Student Book - Grammar Bank - Unit 6B (Page 153).md",
+    "Student Book - Vocabulary Bank - Prefixes (Page 169).md",
+]
+
+
+def extract_book_items_with_groq(cfg: dict, book_files: list | None = None, max_items_per_file: int = 4) -> list:
+    """Extrai vocabulário e pontos gramaticais reais dos arquivos Markdown do English File Advanced."""
+    api_key = cfg.get("GROQ_API_KEY")
+    if not api_key or not os.path.isdir(BOOK_MD_DIR):
+        return []
+
+    model = cfg.get("MODELO_TEXTO", "openai/gpt-oss-120b")
+    files = book_files or DEFAULT_BOOK_FILES
+    extracted = []
+
+    for fname in files:
+        fpath = os.path.join(BOOK_MD_DIR, fname)
+        if not os.path.exists(fpath):
+            continue
+        with open(fpath, "r", encoding="utf-8") as f:
+            content = f.read().strip()
+        if not content:
+            continue
+
+        excerpt = content[:7000]
+        sys_prompt = (
+            "You extract C1/C2 vocabulary and grammar items strictly from the provided English File Advanced Student Book excerpt. "
+            "NEVER invent words or rules not explicitly present in the excerpt. "
+            "Return ONLY valid JSON: {\"items\": [{\"type\": \"vocab\"|\"gap\", \"prompt_wrong\": \"...\", \"target_correct\": \"...\", \"note\": \"...\"}]}. "
+            f"Return at most {max_items_per_file} high-value items. "
+            "For 'vocab': target_correct = exact word/collocation from the excerpt, prompt_wrong = concise English meaning/cue, note = source unit/page + example from the book. "
+            "For 'gap': prompt_wrong = common Brazilian/learner mistake for the book grammar rule, target_correct = natural C1/C2 sentence using the book rule, note = source unit/page."
+        )
+        usr_prompt = f"File: {fname}\n\n{excerpt}"
+        try:
+            res = None
+            for attempt in range(2):
+                res = requests.post(
+                    "https://api.groq.com/openai/v1/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+                    json={
+                        "model": model,
+                        "messages": [
+                            {"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": usr_prompt},
+                        ],
+                        "response_format": {"type": "json_object"},
+                        "temperature": 0.2,
+                    },
+                    timeout=30,
+                )
+                if res.status_code != 429:
+                    break
+                time.sleep(5)
+            time.sleep(1.5)
+            if res is None or res.status_code != 200:
+                code = res.status_code if res is not None else "N/A"
+                print(f"[BOOK SYNC] Erro Groq em {fname}: HTTP {code}")
+                continue
+            raw_json = res.json()["choices"][0]["message"]["content"]
+            parsed = json.loads(raw_json)
+            for it in parsed.get("items", []):
+                t = "vocab" if it.get("type") == "vocab" else "gap"
+                pw = str(it.get("prompt_wrong", "")).strip()
+                tc = str(it.get("target_correct", "")).strip()
+                nt = str(it.get("note", "")).strip()
+                if pw and tc:
+                    extracted.append({
+                        "type": t,
+                        "prompt_wrong": pw,
+                        "target_correct": tc,
+                        "note": f"{nt} ({fname})" if nt else fname,
+                        "source_date": "EF-BOOK",
+                    })
+        except Exception as e:
+            print(f"[BOOK SYNC] Falha ao processar {fname}: {e}")
+
+    return extracted
+
+
+def post_items_to_bot(items: list, cfg: dict) -> bool:
     sync_url = cfg.get("BOT_SYNC_URL")
     sync_secret = cfg.get("BOT_SYNC_SECRET")
     if not sync_url or not sync_secret:
         print("[BOT SYNC] BOT_SYNC_URL ou BOT_SYNC_SECRET não configurados.")
         return False
 
-    items = parse_markdown_items(md_text)
-    if include_book_unit:
-        items.extend(ENGLISH_FILE_CURRENT_UNIT_ITEMS)
     if not items:
-        print("[BOT SYNC] Nenhum item de Gap Log ou Vocabulário encontrado para sincronizar.")
+        print("[BOT SYNC] Nenhum item encontrado para sincronizar.")
         return True
 
     try:
@@ -173,6 +263,14 @@ def sync_markdown_to_bot(md_text: str, cfg: dict, include_book_unit: bool = Fals
     except Exception as e:
         print(f"[BOT SYNC] Falha ao conectar: {e}")
         return False
+
+
+def sync_markdown_to_bot(md_text: str, cfg: dict, include_book_unit: bool = False) -> bool:
+    items = parse_markdown_items(md_text)
+    if include_book_unit:
+        items.extend(ENGLISH_FILE_CURRENT_UNIT_ITEMS)
+        items.extend(extract_book_items_with_groq(cfg))
+    return post_items_to_bot(items, cfg)
 
 
 if __name__ == "__main__":

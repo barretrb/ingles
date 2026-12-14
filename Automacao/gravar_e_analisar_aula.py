@@ -18,9 +18,10 @@ from datetime import datetime
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-_DRIVE_DIR = "H:\\Meu Drive\\Estudos\\Ingl\u00eas\\Advanced"
+from drive_paths import resolver_base_dir
+
 _LOCAL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASE_DIR = _DRIVE_DIR if os.path.exists(_DRIVE_DIR) else _LOCAL_DIR
+BASE_DIR = resolver_base_dir(_LOCAL_DIR)
 GRAVACOES_DIR = os.path.join(BASE_DIR, "Gravacoes")
 TRACKER_PATH = os.path.join(BASE_DIR, "Tracker_Aulas.md")
 CONFIG_PATH = os.path.join(BASE_DIR, "Automacao", "config_ia.json")
@@ -248,19 +249,25 @@ def carregar_config():
 
 
 def _transcrever_chunk(chunk_path, api_key, modelo_audio, url, headers):
-    """Transcreve um único chunk de áudio via Groq Whisper."""
-    with open(chunk_path, "rb") as audio_file:
-        files = {"file": (os.path.basename(chunk_path), audio_file, "audio/wav")}
-        data = {"model": modelo_audio, "language": "en", "response_format": "json"}
-        res = requests.post(url, headers=headers, files=files, data=data)
+    """Transcreve um único chunk de áudio via Groq Whisper com retry em 429."""
+    for tentativa in range(3):
+        with open(chunk_path, "rb") as audio_file:
+            files = {"file": (os.path.basename(chunk_path), audio_file, "audio/wav")}
+            data = {"model": modelo_audio, "language": "en", "response_format": "json"}
+            res = requests.post(url, headers=headers, files=files, data=data, timeout=60)
 
-    if res.status_code == 200:
-        text = res.json().get("text", "").strip()
-        print(f"[WHISPER] OK - {len(text)} chars de {os.path.basename(chunk_path)}")
-        return text
-    else:
+        if res.status_code == 200:
+            text = res.json().get("text", "").strip()
+            print(f"[WHISPER] OK - {len(text)} chars de {os.path.basename(chunk_path)}")
+            return text
+        if res.status_code == 429 and tentativa < 2:
+            espera = 12 * (tentativa + 1)
+            print(f"[WHISPER] Rate limit (429) em {os.path.basename(chunk_path)}. Aguardando {espera}s...")
+            time.sleep(espera)
+            continue
         print(f"[ERRO] Whisper falhou para {os.path.basename(chunk_path)}: {res.status_code} - {res.text}")
         return None
+    return None
 
 
 def transcrever_com_groq_whisper(audio_filepath, api_key, modelo_audio="whisper-large-v3-turbo"):
@@ -307,9 +314,11 @@ def transcrever_com_groq_whisper(audio_filepath, api_key, modelo_audio="whisper-
                     chunk_wf.writeframes(data)
                 chunks.append(chunk_path)
 
-        # Transcrever cada chunk
+        # Transcrever cada chunk (respeitando limite de 10 RPM da Groq)
         transcricoes = []
         for i, chunk_path in enumerate(chunks):
+            if i > 0:
+                time.sleep(6.5)
             print(f"[WHISPER] [{datetime.now().strftime('%H:%M:%S')}] Transcrevendo chunk {i + 1}/{len(chunks)}...")
             texto = _transcrever_chunk(chunk_path, api_key, modelo_audio, url, headers)
             if texto:
@@ -343,7 +352,14 @@ def carregar_indice_livro():
     return ""
 
 
-def analisar_com_groq_llama(transcricao, api_key, modelo_texto="openai/gpt-oss-120b"):
+def _limpar_ruido_whisper(texto):
+    import re
+    limpo = re.sub(r"(?:\bThank you[.!]?\s*){3,}", " ", texto, flags=re.IGNORECASE)
+    return re.sub(r"\s{2,}", " ", limpo).strip()
+
+
+def analisar_com_groq_llama(transcricao, api_key, modelo_texto="openai/gpt-oss-120b", data_aula=None):
+    transcricao = _limpar_ruido_whisper(transcricao)
     print(f"[IA] [{datetime.now().strftime('%H:%M:%S')}] Analisando aula com Groq AI ({modelo_texto})...")
     url = "https://api.groq.com/openai/v1/chat/completions"
     headers = {
@@ -360,7 +376,7 @@ ESTRUTURA DO LIVRO ENGLISH FILE ADVANCED (ÍNDICE DE CAPÍTULOS E PÁGINAS):
 {indice_livro}
 
 REGRA CRÍTICA DE ANTI-ALUCINAÇÃO:
-Baseie-se ESTRITAMENTE no que foi dito na transcrição. Se a transcrição for muito curta, contiver apenas ruídos, ou não tiver conteúdo de aula suficiente, NÃO INVENTE E NÃO ADIVINHE NADA. Nesse caso, responda APENAS com a palavra: ERRO_TRANSCRICAO_INSUFICIENTE
+Baseie-se ESTRITAMENTE no que foi dito na transcrição. Ignore eventuais repetições de "Thank you." no início/fim (ruído comum do Whisper em silêncio). Só responda APENAS com a palavra ERRO_TRANSCRICAO_INSUFICIENTE se NÃO houver diálogo real suficiente (menos de 300 caracteres de fala útil).
 
 DIRETRIZES DE ANÁLISE (Só siga se houver aula real na transcrição):
 1. Identifique os tópicos e páginas trabalhados na aula de hoje.
@@ -409,7 +425,7 @@ Gere OBRIGATORIAMENTE no seguinte formato Markdown exato (se houver aula válida
 | O que eu quis dizer / dúvida | Como falar de forma natural/avançada |
 | :--- | :--- |
 | | |
-""".replace("{{DATA_HOJE}}", datetime.now().strftime("%Y-%m-%d"))
+""".replace("{{DATA_HOJE}}", data_aula or datetime.now().strftime("%Y-%m-%d"))
 
     payload = {
         "model": modelo_texto,
@@ -420,13 +436,20 @@ Gere OBRIGATORIAMENTE no seguinte formato Markdown exato (se houver aula válida
         "temperature": 0.3
     }
 
-    res = requests.post(url, headers=headers, json=payload)
-    if res.status_code == 413 and len(transcricao) > 20000:
-        print(f"[AVISO] Limite TPM excedido para {modelo_texto}; reenviando com os primeiros 20.000 caracteres...")
-        payload["messages"][1]["content"] = f"Aqui está a transcrição da aula de hoje:\n\n{transcricao[:20000]}"
-        res = requests.post(url, headers=headers, json=payload)
+    res = None
+    for tentativa in range(3):
+        res = requests.post(url, headers=headers, json=payload, timeout=60)
+        if res.status_code == 413 and len(transcricao) > 20000:
+            print(f"[AVISO] Limite TPM excedido para {modelo_texto}; reenviando com os primeiros 20.000 caracteres...")
+            payload["messages"][1]["content"] = f"Aqui está a transcrição da aula de hoje:\n\n{transcricao[:20000]}"
+            res = requests.post(url, headers=headers, json=payload, timeout=60)
+        if res.status_code != 429:
+            break
+        espera = 15 * (tentativa + 1)
+        print(f"[IA] Rate limit (429). Aguardando {espera}s para tentar novamente...")
+        time.sleep(espera)
 
-    if res.status_code == 200:
+    if res is not None and res.status_code == 200:
         conteudo = res.json()["choices"][0]["message"]["content"].strip()
         if "ERRO_TRANSCRICAO_INSUFICIENTE" in conteudo:
             print("[ERRO] IA detectou que a transcrição tem apenas ruídos ou é muito curta. Abortando para evitar alucinações.")
@@ -447,6 +470,36 @@ def atualizar_tracker(markdown_texto):
         f.write(markdown_texto)
 
     print("[OK] Tracker_Aulas.md atualizado com sucesso!")
+
+
+def enviar_resumo_whatsapp(markdown_texto, cfg):
+    """Envia o resumo pós-aula para o WhatsApp via CallMeBot."""
+    if not markdown_texto:
+        return
+    phone = cfg.get("WHATSAPP_PHONE")
+    apikey = cfg.get("CALLMEBOT_APIKEY")
+    if not phone or not apikey:
+        print("[WHATSAPP] WHATSAPP_PHONE ou CALLMEBOT_APIKEY não configurados. Pulando envio pós-aula.")
+        return
+
+    import urllib.parse
+    import urllib.request
+
+    resumo = markdown_texto.strip()
+    if len(resumo) > 1350:
+        resumo = resumo[:1350] + "\n...(resumo completo salvo no Tracker do Drive)"
+
+    msg = f"✅ *Resumo da Aula de Inglês Concluída!* 🇬🇧\n\n{resumo}"
+    try:
+        url = (
+            f"https://api.callmebot.com/whatsapp.php?phone={phone}"
+            f"&text={urllib.parse.quote(msg)}&apikey={apikey}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print(f"[WHATSAPP] Resumo pós-aula enviado com sucesso (Status: {resp.status})")
+    except Exception as e:
+        print(f"[AVISO] Falha ao enviar resumo pós-aula no WhatsApp: {e}")
 
 
 def main():
@@ -486,9 +539,10 @@ def main():
         cfg.get("MODELO_TEXTO", "llama-3.3-70b-versatile")
     )
 
-    # 4. Escrever no Tracker e sincronizar com o Bot do Telegram
+    # 4. Escrever no Tracker, enviar no WhatsApp e sincronizar com o Bot do Telegram
     if relatorio_md:
         atualizar_tracker(relatorio_md)
+        enviar_resumo_whatsapp(relatorio_md, cfg)
         try:
             from sync_gaps_to_bot import sync_markdown_to_bot
             sync_markdown_to_bot(relatorio_md, cfg)

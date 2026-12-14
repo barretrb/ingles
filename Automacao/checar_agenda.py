@@ -36,9 +36,10 @@ ICAL_URL = "https://calendar.google.com/calendar/ical/rafaelferreirabarreto%40gm
 ALVO_SUMMARY = "Rafa - EF"
 ALVO_ORGANIZER = "patricia.ibiapina25@gmail.com"
 
-_DRIVE_DIR = "H:\\Meu Drive\\Estudos\\Ingl\u00eas\\Advanced"
+from drive_paths import resolver_base_dir
+
 _LOCAL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BASE_DIR = _DRIVE_DIR if os.path.exists(_DRIVE_DIR) else _LOCAL_DIR
+BASE_DIR = resolver_base_dir(_LOCAL_DIR)
 TRACKER_PATH = os.path.join(BASE_DIR, "Tracker_Aulas.md")
 SCRIPT_GRAVAR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gravar_e_analisar_aula.py")
 LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "orquestrador.log")
