@@ -341,9 +341,8 @@ def obter_resumo_tracker():
             ultima = "## [" + partes[-1].strip()
         else:
             ultima = texto.strip()
-        if len(ultima) > 1400:
-            ultima = ultima[:1400] + "\n...(veja mais no Drive)"
-        return ultima
+        from gravar_e_analisar_aula import _markdown_para_whatsapp
+        return _markdown_para_whatsapp(ultima, limite=1200)
     except Exception:
         return ""
 

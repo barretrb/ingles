@@ -379,17 +379,17 @@ REGRA CRÍTICA DE ANTI-ALUCINAÇÃO:
 Baseie-se ESTRITAMENTE no que foi dito na transcrição. Ignore eventuais repetições de "Thank you." no início/fim (ruído comum do Whisper em silêncio). Só responda APENAS com a palavra ERRO_TRANSCRICAO_INSUFICIENTE se NÃO houver diálogo real suficiente (menos de 300 caracteres de fala útil).
 
 DIRETRIZES DE ANÁLISE (Só siga se houver aula real na transcrição):
-1. Identifique os tópicos e páginas trabalhados na aula de hoje.
-2. ANALISE COM ATENÇÃO O FINAL DA AULA (onde a professora Patrícia e o Rafael combinam onde pararam, lição de casa ou o que farão na próxima aula).
-3. Cruze o que foi falado com a estrutura do livro para mapear com precisão o próximo capítulo/páginas.
-4. Gere o relatório de hoje E crie o planejamento da PRÓXIMA AULA com metas e vocabulário-alvo para revisão prévia no WhatsApp.
+1. REGRA DE CONTEÚDO ADICIONAL (CRÍTICA): A professora Patrícia frequentemente traz materiais extras FORA DO LIVRO (vídeos, artigos, finanças, debates de carreira/vida). NUNCA invente ou force um capítulo/página/exercício do English File se ele NÃO foi explicitamente trabalhado nesta aula! Mesmo que o aluno mencione rapidamente "na aula passada vimos X", NÃO classifique a aula de hoje como sendo sobre X. Se foi material externo, use no título: `Conteúdo Adicional — [Tema Real]` e em Ponto de Parada: `Material externo (fora do livro) — [onde pararam]`.
+2. ANALISE COM ATENÇÃO O FINAL DA AULA (onde combinam o que farão na próxima aula). Só cite capítulo/páginas na Próxima Aula se foi explicitamente combinado na transcrição; caso contrário, escreva `A definir com a professora (continuação ou próxima unidade do livro)`.
+3. GAP LOG CIRÚRGICO: Extraia erros reais ditos na transcrição (ex.: `"more five meetings"` -> `"more than five meetings"`, `"chemistry and physical"` -> `"chemistry and physics"`). NUNCA crie entradas sem sentido ou redundantes.
+4. RESUMO ATIVO 100% EM INGLÊS: As 3 frases de fixação devem ser 100% em inglês natural C1/C2 (sem misturar português).
 
 Gere OBRIGATORIAMENTE no seguinte formato Markdown exato (se houver aula válida):
 
-## [{{DATA_HOJE}}] Aula Concluída — [Nome do Capítulo e Páginas Trabalhadas]
+## [{{DATA_HOJE}}] Aula Concluída — [Nome do Capítulo/Páginas OU "Conteúdo Adicional — Tema"]
 
-* **Tópico / Resumo:** [Resumo claro de 2 linhas sobre o tema discutido na aula]
-* **Ponto de Parada:** [Página exata e exercício onde pararam hoje]
+* **Tópico / Resumo:** [Resumo claro de 2 linhas sobre o tema REAL discutido na aula]
+* **Ponto de Parada:** [Página/exercício exato OU "Material externo (fora do livro) — detalhe"]
 
 ### 🎯 Vocabulário Avançado & Expressões do Dia
 1. **[Palavra/Expressão 1]** — [Significado / como foi usado no contexto]
@@ -472,8 +472,44 @@ def atualizar_tracker(markdown_texto):
     print("[OK] Tracker_Aulas.md atualizado com sucesso!")
 
 
+def _markdown_para_whatsapp(texto, limite=1200):
+    """Converte Markdown básico para formatação nativa do WhatsApp sem cortar palavras no meio."""
+    import re
+    linhas_out = []
+    for linha in texto.strip().splitlines():
+        s = linha.strip()
+        if not s or s == "---" or s.startswith("| :---"):
+            continue
+        # Remove cabeçalhos ### / ##
+        s = re.sub(r"^#{1,6}\s*", "", s)
+        # Converte **negrito** para *negrito* (padrão WhatsApp)
+        s = re.sub(r"\*\*(.+?)\*\*", r"*\1*", s)
+        # Converte tabelas | a | b | para • a → b
+        if s.startswith("|") and s.endswith("|"):
+            cols = [c.strip() for c in s.strip("|").split("|") if c.strip()]
+            if len(cols) >= 2 and "o que foi dito" not in cols[0].lower() and "o que eu quis" not in cols[0].lower():
+                s = f"• {cols[0]} → {cols[1]}"
+            else:
+                continue
+        linhas_out.append(s)
+
+    resultado = []
+    total = 0
+    for l in linhas_out:
+        add_len = len(l) + 1
+        if total + add_len > limite:
+            break
+        resultado.append(l)
+        total += add_len
+
+    texto_final = "\n".join(resultado).strip()
+    if len("\n".join(linhas_out)) > limite:
+        texto_final += "\n\n_(resumo completo salvo no Tracker do Drive)_"
+    return texto_final
+
+
 def enviar_resumo_whatsapp(markdown_texto, cfg):
-    """Envia o resumo pós-aula para o WhatsApp via CallMeBot."""
+    """Envia o resumo pós-aula formatado para WhatsApp via CallMeBot."""
     if not markdown_texto:
         return
     phone = cfg.get("WHATSAPP_PHONE")
@@ -485,10 +521,7 @@ def enviar_resumo_whatsapp(markdown_texto, cfg):
     import urllib.parse
     import urllib.request
 
-    resumo = markdown_texto.strip()
-    if len(resumo) > 1350:
-        resumo = resumo[:1350] + "\n...(resumo completo salvo no Tracker do Drive)"
-
+    resumo = _markdown_para_whatsapp(markdown_texto, limite=1200)
     msg = f"✅ *Resumo da Aula de Inglês Concluída!* 🇬🇧\n\n{resumo}"
     try:
         url = (
