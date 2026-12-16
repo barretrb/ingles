@@ -18,6 +18,9 @@ DEFAULT_CONFIG = os.path.join(_BASE_DIR, "Automacao", "config_ia.json")
 BOOK_MD_DIR = os.path.join(_BASE_DIR, "English_File_Student_Book_MD")
 if not os.path.isdir(BOOK_MD_DIR):
     BOOK_MD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "English_File_Student_Book_MD")
+DEFAULT_DECK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "00_Deck_Pos_Aula_Atual.md")
+if not os.path.exists(DEFAULT_DECK):
+    DEFAULT_DECK = os.path.join(_BASE_DIR, "00_Deck_Pos_Aula_Atual.md")
 
 
 def parse_markdown_items(md_text: str) -> list:
@@ -265,11 +268,40 @@ def post_items_to_bot(items: list, cfg: dict) -> bool:
         return False
 
 
+def parse_flashcard_deck(md_text: str) -> list:
+    """Extrai flashcards estruturados de 00_Deck_Pos_Aula_Atual.md para a fila do bot."""
+    items = []
+    blocks = re.split(r"^###\s+Card\s+\d+.*$", md_text, flags=re.MULTILINE)
+    for blk in blocks[1:]:
+        m_front = re.search(r"\*\*Frente:\*\*\s*\n(.+?)(?:\n\*\*Verso:\*\*|\Z)", blk, re.DOTALL)
+        m_resp = re.search(r"-\s+\*\*Resposta:\*\*\s*(.+)", blk)
+        m_pad = re.search(r"-\s+\*\*Padr[aã]o:\*\*\s*(.+)", blk)
+        m_arm = re.search(r"-\s+\*\*Armadilha:\*\*\s*(.+)", blk)
+        if not m_front or not m_resp:
+            continue
+        frente = re.sub(r"\s+", " ", m_front.group(1)).strip()
+        resp = m_resp.group(1).replace("**", "").replace("*", "").strip()
+        pad = m_pad.group(1).strip() if m_pad else ""
+        arm = m_arm.group(1).strip() if m_arm else ""
+        note_parts = [p for p in (pad, arm) if p]
+        items.append({
+            "type": "gap",
+            "prompt_wrong": f"{frente} | Trap: {arm}" if arm else frente,
+            "target_correct": resp,
+            "note": " — ".join(note_parts) if note_parts else "Flashcard Deck (EF-DECK)",
+            "source_date": "EF-DECK",
+        })
+    return items
+
+
 def sync_markdown_to_bot(md_text: str, cfg: dict, include_book_unit: bool = False) -> bool:
     items = parse_markdown_items(md_text)
     if include_book_unit:
         items.extend(ENGLISH_FILE_CURRENT_UNIT_ITEMS)
         items.extend(extract_book_items_with_groq(cfg))
+        if os.path.exists(DEFAULT_DECK):
+            with open(DEFAULT_DECK, "r", encoding="utf-8") as df:
+                items.extend(parse_flashcard_deck(df.read()))
     return post_items_to_bot(items, cfg)
 
 
