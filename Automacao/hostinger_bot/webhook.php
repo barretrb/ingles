@@ -182,8 +182,19 @@ if (isset($update['message']['text'])) {
         $total_items = count($items);
         $mastered = 0;
         $due = 0;
+        $book_cnt = 0;
+        $deck_cnt = 0;
+        $class_cnt = 0;
         $today = date('Y-m-d');
         foreach ($items as $it) {
+            $src = (string)($it['source_date'] ?? '');
+            if ($src === 'EF-DECK') {
+                $deck_cnt++;
+            } elseif (strpos($src, 'EF-') === 0) {
+                $book_cnt++;
+            } else {
+                $class_cnt++;
+            }
             if (!empty($it['mastered'])) {
                 $mastered++;
             } elseif (($it['next_review'] ?? $today) <= $today) {
@@ -193,16 +204,19 @@ if (isset($update['message']['text'])) {
         $ans = (int)($state['total_answered'] ?? 0);
         $cor = (int)($state['total_correct'] ?? 0);
         $acc = $ans > 0 ? round(($cor / $ans) * 100) : 0;
-        $next_info = $lvl['next_xp'] ? " (next level at {$lvl['next_xp']} XP)" : " (MAX LEVEL!)";
+        $xp_target = $lvl['next_xp'] ? "{$state['xp']} / {$lvl['next_xp']}" : "{$state['xp']} (MAX)";
+        $pos = (int)($state['board_pos'] ?? 0);
+        $cta = $due > 0 ? "\n\n👉 Send /quiz to start now." : '';
 
         $stats = "📊 <b>Your English Mastery Stats</b>\n\n"
-               . "🏅 <b>Lv.{$lvl['level']} · {$lvl['title']}</b>\n"
-               . "⚡ XP: <b>{$state['xp']}</b>{$next_info}\n"
-               . "🔥 Streak: <b>{$state['streak']} days</b> (Best: {$state['best_streak']}d)\n"
-               . "🧊 Weekly Streak Freezes left: <b>{$state['streak_freezes']}</b>\n"
-               . "🎯 Quiz Accuracy: <b>{$acc}%</b> ({$cor}/{$ans})\n\n"
-               . "📚 Class Gap Bank: <b>{$total_items}</b> items\n"
-               . "🏆 Mastered: <b>{$mastered}</b> · 📅 Due today: <b>{$due}</b>";
+               . "<b>Lv.{$lvl['level']} · {$lvl['title']}</b>\n"
+               . "• XP: <b>{$xp_target}</b> · Board: <b>{$pos}/30</b>\n"
+               . "• Streak: <b>{$state['streak']}d</b> (Best: {$state['best_streak']}d) · Freezes: <b>{$state['streak_freezes']}</b>\n"
+               . "• Quiz Accuracy: <b>{$acc}%</b> ({$cor}/{$ans})\n\n"
+               . "📚 <b>Study Bank: {$total_items} items</b>\n"
+               . "• Book: <b>{$book_cnt}</b> · Deck: <b>{$deck_cnt}</b> · Class: <b>{$class_cnt}</b>\n"
+               . "• Mastered: <b>{$mastered}</b> · Due today: <b>{$due}</b>"
+               . $cta;
         tg_send($chat_id, $stats);
         exit('OK');
     }
