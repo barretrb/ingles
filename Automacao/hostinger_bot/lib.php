@@ -222,7 +222,13 @@ function pick_due_item(array $state): ?array {
     }
 
     usort($pool, function ($a, $b) {
-        $cmp = strcmp($a['next_review'] ?? '', $b['next_review'] ?? '');
+        // Prioriza itens do livro (source_date EF-*) antes de itens antigos do Tracker
+        $aBook = strpos($a['source_date'] ?? '', 'EF-') === 0 ? 0 : 1;
+        $bBook = strpos($b['source_date'] ?? '', 'EF-') === 0 ? 0 : 1;
+        if ($aBook !== $bBook) {
+            return $aBook <=> $bBook;
+        }
+        $cmp = strcmp($b['next_review'] ?? '', $a['next_review'] ?? '');
         if ($cmp !== 0) return $cmp;
         return ($a['reps'] ?? 0) <=> ($b['reps'] ?? 0);
     });
